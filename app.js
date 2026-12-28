@@ -182,7 +182,7 @@ function shopView() {
     ${man && h`<div class="tools"><select data-ch="only" aria-label="Filter">${[['', 'Alle Items'], ['shown', 'Im Shop'], ['hidden', 'Nicht im Shop'], ['open', 'Preis noch nicht geprüft']].map(([v, t]) => opt(v, t, S.only))}</select><select data-ch="sort" aria-label="Reihenfolge">${[['', 'Normale Reihenfolge'], ['teuer', 'Teuerste zuerst'], ['billig', 'Günstigste zuerst'], ['neu', 'Zuletzt geändert']].map(([v, t]) => opt(v, t, S.sort))}</select>`}
       ${man && h`<button class="btn" data-act="edit">Eigenes Item</button><button class="btn alt" data-act="enchants">Verzauberungen</button><button class="btn alt" data-act="import">Fehlende Items nachladen</button></div>`}
     ${man && h`<form class="bulk" data-form="bulk"><b id="bulk-n"></b><select name="what" style="width:auto" aria-label="Was ändern"><option value="price">Preis setzen auf Dias</option><option value="factor">Preis ändern auf % vom jetzigen</option><option value="show">Einblenden</option><option value="hide">Ausblenden</option></select><input name="val" type="number" min="0" aria-label="Wert"><button class="btn alt">Für alle ändern</button><span class="soft sm">Gilt für alles, was du gerade gefiltert hast. Gelber Strich: Preis noch nicht von dir geprüft.</span></form>`}
-    <div class="grid" id="grid"></div><div id="mehr"></div></section></div>`;
+    ${!man && h`<div id="oben"></div>`}<div class="grid" id="grid"></div><div id="mehr"></div></section></div>`;
 }
 const fold = s => s.toLowerCase().replaceAll('ß', 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 function filtered() {
@@ -204,7 +204,7 @@ function tileHtml(i) {
 }
 function fillGrid(reset) {
   const g = $('#grid'); if (!g) return; const l = filtered();
-  if (reset) { S.shown = 0; g.innerHTML = ''; vorladen(l.slice(0, 700).map(i => i.icon)); }
+  if (reset) { obenTipps(); S.shown = 0; g.innerHTML = ''; vorladen(l.slice(0, 700).map(i => i.icon)); }
   const part = l.slice(S.shown, S.shown + 90); S.shown += part.length;
   g.insertAdjacentHTML('beforeend', h`${part.map(tileHtml)}`.s); hydrate(g);
   const m = $('#mehr'); m.innerHTML = l.length ? '' : h`<p class="nix">Hier gibt es nichts. Such nach etwas anderem oder nimm eine andere Kategorie.</p>`.s;
@@ -272,27 +272,50 @@ function menge(k, q) {
 const coLines = () => h`<table class="lines">${lines().map(([i, q, k, e]) => h`<tr><td><div class="slot ${e ? 'glanz' : ''}">${pic(i)}</div></td><td>${i.name}${e && h`<div class="sm vz-text">${eText(e)}</div>`}<div class="soft sm">${dia(cost(i, 1, e))} ${per(i)}</div></td><td><input class="qty" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" value="${q}" data-ch="cq" data-k="${k}" aria-label="Menge ${i.name}, 0 zum Entfernen"></td><td>${dia(cost(i, q, e))}</td></tr>`)}</table>`;
 // "Das könnte dir auch gefallen": erst was dazu passt, dann Ähnliches aus der gleichen Kategorie
 const DAZU = [[/elytra/, ['minecraft:firework_rocket', 'minecraft:shulker_box', 'minecraft:totem_of_undying']], [/(^|:)(bow|crossbow)$/, ['minecraft:arrow', 'minecraft:shield']], [/_(sword|axe|helmet|chestplate|leggings|boots)$|mace|trident/, ['minecraft:shield', 'minecraft:totem_of_undying', 'minecraft:golden_apple', 'minecraft:enchanted_book']], [/_pickaxe$|_shovel$/, ['minecraft:torch', 'minecraft:shulker_box', 'sophisticatedbackpacks:backpack']], [/^create/, ['create:wrench', 'create:goggles', 'create:cogwheel', 'create:shaft', 'create:andesite_alloy']], [/^sophisticated/, ['sophisticatedbackpacks:magnet_upgrade', 'sophisticatedbackpacks:stack_upgrade_tier_1']], [/^farmersdelight/, ['farmersdelight:cooking_pot', 'farmersdelight:hamburger', 'minecraft:golden_carrot']], [/end_crystal|dragon|chorus/, ['minecraft:ender_pearl', 'minecraft:elytra', 'minecraft:shulker_box']], [/beacon|netherite/, ['minecraft:iron_block', 'minecraft:netherite_upgrade_smithing_template', 'minecraft:golden_apple']], [/./, ['minecraft:shulker_box', 'minecraft:firework_rocket', 'minecraft:golden_carrot', 'create:wrench']]];
+// Was ich am häufigsten bestellt habe, kommt zuerst: [Item, in wie vielen Bestellungen]
+function oft() {
+  const m = new Map();
+  for (const o of S.st.orders) {
+    if (o.status === 'storniert' || team() && o.customer !== S.st.me.name) continue;
+    for (const id of new Set(o.lines.map(l => l.item_id))) { const e = m.get(id) || { n: 0, q: 0 }; e.n++; e.q += o.lines.reduce((a, l) => a + (l.item_id === id ? l.qty : 0), 0); m.set(id, e); }
+  }
+  return [...m].map(([id, e]) => [S.items.get(id), e]).filter(([i]) => i && i.visible && i.stock !== 0).sort((a, b) => b[1].n - a[1].n || b[1].q - a[1].q).map(([i, e]) => [i, e.n]);
+}
 function tipps() {
-  const l = lines().map(x => x[0]), by = new Map([...S.items.values()].filter(i => i.visible && i.stock !== 0).map(i => [i.icon, i])), out = new Set();
+  const l = lines().map(x => x[0]), by = new Map([...S.items.values()].filter(i => i.visible && i.stock !== 0).map(i => [i.icon, i])), mal = new Map(oft()), out = new Set(mal.keys());
   for (const [re, ks] of DAZU.slice(0, -1)) if (l.some(i => re.test(i.icon))) for (const k of ks.slice(0, 2)) out.add(by.get(k));
   for (const i of l) for (const x of [...by.values()].filter(x => x.category === i.category && Math.abs(x.id - i.id) < 4).slice(0, 2)) out.add(x);
   for (const k of DAZU.at(-1)[1]) out.add(by.get(k));
-  return [...out].filter(i => i && !drin(i.id)).slice(0, 4);
+  return [...out].filter(i => i && !drin(i.id)).slice(0, 4).map(i => [i, mal.get(i)]);
 }
-const tippHtml = () => { const t = tipps(); return t.length ? h`<h3>Das könnte dir auch gefallen</h3><div class="tipps">${t.map(i => h`<button type="button" data-act="plus" data-id="${i.id}" aria-label="${i.name} dazulegen"><span class="slot">${pic(i)}</span><span class="tn">${i.name}</span>${dia(i.price)}</button>`)}</div>` : ''; };
+const tippHtml = (act = 'plus') => { const t = tipps(); return t.length ? h`<h3>Das könnte dir auch gefallen</h3><div class="tipps">${t.map(([i, n]) => h`<button type="button" data-act="${act}" data-id="${i.id}" aria-label="${i.name} ${act === 'plus' ? 'dazulegen' : 'ansehen'}"><span class="slot">${pic(i)}</span><span class="tn">${i.name}</span>${dia(i.price)}${n && h`<small>${n}× bestellt</small>`}</button>`)}</div>` : ''; };
+function obenTipps() { const e = $('#oben'); if (!e) return; e.innerHTML = S.cat || S.q.trim() ? '' : h`${tippHtml('show')}`.s; hydrate(e); }
 function coNeu() { $('#co-lines').innerHTML = coLines().s; $('#co-tipps').innerHTML = h`${tippHtml()}`.s; hydrate(dlg); coSum(); }
 function checkout() {
   if (!S.cart.size) return dlg.close();
   const s = S.st.settings;
   openDlg(h`<form class="dlg" data-form="order">${top('Deine Bestellung')}<div id="co-lines">${coLines()}</div><div id="co-tipps">${tippHtml()}</div>
-    <fieldset><legend>Wie willst du es haben?</legend><label class="c"><input type="radio" name="delivery" value="abholung" checked data-ch="dv"> Ich hole es ab${s.pickup_place && ` (${s.pickup_place})`}</label><label class="c"><input type="radio" name="delivery" value="koordinaten" data-ch="dv"> Zu meinen Koordinaten liefern <span>+${dia(s.delivery_fee)}</span></label>
-      <div class="two" id="co-xyz" hidden><label class="f">X<input name="x" inputmode="text" maxlength="9"></label><label class="f">Y<input name="y" maxlength="5" placeholder="egal"></label><label class="f">Z<input name="z" maxlength="9"></label><label class="f">Welt<select name="dim"><option>Overworld<option>Nether<option>End</select></label></div></fieldset>
-    <label class="f">Eigener Preisvorschlag in Dias (wenn du handeln willst)<input name="offer" type="number" min="0" placeholder="leer lassen für den normalen Preis"></label>
-    <label class="f">Trinkgeld in Dias (wenn du willst)<input name="tip" type="number" min="0" max="1000000" inputmode="numeric" placeholder="0" data-ch="tip"></label>
+    <fieldset><legend>Wie willst du es haben?</legend><div class="wahl">
+      <label><input type="radio" name="delivery" value="abholung" checked data-ch="dv"><b>Abholen</b><span>${s.pickup_place || 'Den Ort sagt dir der Shop'}</span><em>Kostenlos</em></label>
+      <label><input type="radio" name="delivery" value="koordinaten" data-ch="dv"><b>Liefern lassen</b><span>Zu deinen Koordinaten</span><em>${dia(s.delivery_fee)} extra</em></label></div>
+      <div class="xyz" id="co-xyz" hidden><label class="f">X<input name="x" inputmode="text" maxlength="9" placeholder="120"></label><label class="f">Y<input name="y" maxlength="5" placeholder="egal"></label><label class="f">Z<input name="z" maxlength="9" placeholder="-300"></label><label class="f">Welt<select name="dim"><option>Overworld<option>Nether<option>End</select></label></div></fieldset>
+    <fieldset><legend>Preis</legend><div class="wahl">
+      <label><input type="radio" name="preis" value="normal" checked data-ch="dv"><b>Normaler Preis</b><em id="co-normal"></em></label>
+      <label><input type="radio" name="preis" value="eigen" data-ch="dv"><b>Eigener Preis</b><span>Der Shop muss zustimmen</span></label></div>
+      <label class="f" id="co-eigen" hidden>So viele Dias biete ich für alles<input name="offer" type="number" min="0" max="1000000" inputmode="numeric" class="gross" data-ch="tip" required disabled></label></fieldset>
+    <fieldset class="wieviel"><legend>Trinkgeld</legend><div class="fest">${[0, 5, 10, 20].map(n => h`<button type="button" data-act="tip" data-n="${n}">${n || 'Keins'}</button>`)}</div>
+      <input name="tip" type="number" min="0" max="1000000" inputmode="numeric" placeholder="Andere Zahl" aria-label="Trinkgeld in Dias" data-ch="tip"></fieldset>
     <label class="f">Nachricht (wenn du willst)<textarea name="note" maxlength="500"></textarea></label><p class="err" role="alert"></p>
-    <div class="row"><span style="font-size:1.4rem" id="co-sum">${dia(total())}</span><button class="btn push" ${s.is_open ? '' : new Raw('disabled')}>${s.is_open ? 'Bestellen' : 'Shop hat zu'}</button></div></form>`);
+    <dl class="rechnung" id="co-sum"></dl><div class="row"><button class="btn bestell" ${s.is_open ? '' : new Raw('disabled')}>${s.is_open ? 'Bestellen' : 'Shop hat zu'}</button></div></form>`);
+  coSum();
 }
-function coSum() { const f = dlg.querySelector('form'), k = f.delivery.value === 'koordinaten'; $('#co-xyz').hidden = !k; $('#co-sum').innerHTML = dia(total() + (k ? S.st.settings.delivery_fee : 0) + Math.max(0, Math.floor(+f.tip.value || 0))).s; }
+function coSum() {
+  const f = dlg.querySelector('form'), k = f.delivery.value === 'koordinaten', eigen = f.preis.value === 'eigen', z = e => Math.max(0, Math.floor(+e.value || 0));
+  const fee = k ? S.st.settings.delivery_fee : 0, normal = total() + fee, tip = z(f.tip), mit = eigen && f.offer.value !== '';
+  $('#co-xyz').hidden = !k; $('#co-eigen').hidden = f.offer.disabled = !eigen; $('#co-normal').innerHTML = dia(normal).s; f.offer.placeholder = `statt ${num(normal)}`;
+  for (const b of dlg.querySelectorAll('[data-act=tip]')) b.setAttribute('aria-pressed', String(+b.dataset.n === tip));
+  $('#co-sum').innerHTML = h`${mit ? h`<dt>Dein Preis für alles <span class="alt-preis">${num(normal)}</span></dt><dd>${dia(z(f.offer))}</dd>` : h`<dt>Items</dt><dd>${dia(total())}</dd>${fee > 0 && h`<dt>Lieferung</dt><dd>${dia(fee)}</dd>`}`}${tip > 0 && h`<dt>Trinkgeld</dt><dd>${dia(tip)}</dd>`}<dt class="ges">${mit ? 'Zusammen, wenn der Shop zustimmt' : 'Zusammen'}</dt><dd class="ges">${dia((mit ? z(f.offer) : normal) + tip)}</dd>`.s;
+}
 
 /* ---------- Bestellungen ---------- */
 const label = o => o.status === 'unterwegs' && o.delivery === 'abholung' ? 'Liegt zum Abholen bereit' : o.status === 'geliefert' && o.delivery === 'abholung' ? 'Abgeholt' : { neu: 'Neue Bestellung', angenommen: 'Angenommen', unterwegs: 'Wird gerade versendet', geliefert: 'Angekommen', storniert: 'Storniert' }[o.status];
@@ -307,17 +330,14 @@ function ordersView() {
     ${st && h`<button class="wochengeld" data-act="order" data-id="" ${o ? '' : new Raw('aria-current="true"')}><span>Diese Woche verdient</span>${dia(st.wochen.at(-1).d)}<small>Statistik ansehen</small></button>`}</section>
     ${o ? detail(o) : st ? statistik(st) : h`<p class="nix">Such dir links eine Bestellung aus.</p>`}</div>`;
 }
-const tag = d => new Date(d + 'T12:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
 function statistik(st) {
-  const w = st.wochen, max = Math.max(1, ...w.map(x => x.d)), offen = S.st.orders.filter(o => !done(o));
-  return h`<section class="detail statistik"><h2>Deine Einnahmen</h2>
-    <div class="zahlen">${[['Heute', st.heute], ['Diese Woche', w.at(-1).d], ['Dieser Monat', st.monat], ['Insgesamt', st.gesamt]].map(([t, d]) => h`<div><span>${t}</span>${dia(d)}</div>`)}</div>
-    <h3>Die letzten 8 Wochen</h3>
-    <ol class="wochen">${w.map((x, i) => h`<li class="${i === w.length - 1 ? 'jetzt' : ''}" title="${`Woche ab ${tag(x.ab)}: ${num(x.d)} Dias, ${x.n} ${x.n === 1 ? 'Bestellung' : 'Bestellungen'}`}"><b>${x.d ? num(x.d) : ''}</b><i style="height:${x.d ? Math.max(3, Math.round(x.d / max * 120)) : 0}px"></i><span>${i === w.length - 1 ? 'jetzt' : tag(x.ab)}</span></li>`)}</ol>
-    <p class="soft sm">Eine Woche geht von Montag bis Sonntag. Es zählt, was angekommen oder abgeholt ist, mit Lieferung und Trinkgeld.</p>
-    <div class="two"><div><h3>Meistverkauft</h3>${st.items.length ? h`<table class="lines">${st.items.map(x => h`<tr><td><div class="slot">${pic(S.items.get(x.id))}</div></td><td>${x.name}</td><td><b>${num(x.qty)}×</b></td></tr>`)}</table>` : h`<p class="soft">Noch nichts verkauft.</p>`}</div>
-      <div><h3>Beste Kunden</h3>${st.kunden.length ? st.kunden.map(k => h`<div class="row bester">${kopf(k.name)}<b>${k.name}</b><span class="push">${dia(k.d)}</span></div>`) : h`<p class="soft">Noch keine.</p>`}</div></div>
-    <dl class="info"><dt>Fertige Bestellungen</dt><dd>${num(st.anzahl)}</dd><dt>Trinkgeld</dt><dd>${dia(st.tip)}</dd><dt>Noch offen</dt><dd>${offen.length} (${dia(offen.reduce((a, o) => a + o.price + (o.tip || 0), 0))})</dd></dl></section>`;
+  const w = st.wochen.at(-1), offen = S.st.orders.filter(o => !done(o));
+  return h`<section class="detail statistik"><div class="row"><h2>Diese Woche verdient</h2><button class="btn leer push" data-act="reset">Zurücksetzen</button></div>
+    <div class="wochensumme">${dia(w.d)}</div>
+    <p class="soft sm">Montag bis Sonntag, danach geht es wieder bei 0 los. Es zählt, was angekommen oder abgeholt ist.${st.reset && ` Zurückgesetzt am ${when(st.reset)}.`}</p>
+    <dl class="info"><dt>Fertige Bestellungen</dt><dd>${num(w.n)}</dd><dt>Davon Trinkgeld</dt><dd>${dia(st.tip)}</dd><dt>Noch offen</dt><dd>${offen.length}</dd></dl>
+    <div class="two"><div><h3>Meistverkauft</h3>${st.items.length ? h`<table class="lines">${st.items.map(x => h`<tr><td><div class="slot">${pic(S.items.get(x.id))}</div></td><td>${x.name}</td><td><b>${num(x.qty)}×</b></td></tr>`)}</table>` : h`<p class="soft">Diese Woche noch nichts.</p>`}</div>
+      <div><h3>Beste Kunden</h3>${st.kunden.length ? st.kunden.map(k => h`<div class="row bester">${kopf(k.name)}<b>${k.name}</b><span class="push">${dia(k.d)}</span></div>`) : h`<p class="soft">Diese Woche noch keine.</p>`}</div></div></section>`;
 }
 const STEP = ['minecraft:writable_book', 'minecraft:emerald', 'minecraft:elytra', 'minecraft:chest'];
 function detail(o) {
@@ -378,6 +398,7 @@ const A = {
   cat: d => { S.cat = d.c; order = null; counts(); const s = $('.cats-m'); if (s) s.value = S.cat; fillGrid(true); scrollTo(0, 0); },
   show: d => showItem(S.items.get(+d.id)),
   setz: d => setQty(+d.n),
+  tip: d => { dlg.querySelector('[name=tip]').value = +d.n || ''; coSum(); },
   mehr: d => { const v = Math.floor(+dlg.querySelector('[name=qty]').value || 0); setQty(+d.n === 64 && v === 1 ? 64 : v + +d.n); },
   ench: d => {
     const x = ench().find(e => e.k === d.k), l = +d.l;
@@ -394,6 +415,7 @@ const A = {
   status: async d => { const go = async () => { await call('status', { p_order: +d.id, p_status: d.s }); await sync(); }; if (d.s === 'storniert') sure(`Bestellung ${d.id} wirklich stornieren?`, 'Stornieren', go); else await go(); },
   member: d => editMember(S.st.members.find(m => m.id === +d.id)), 'del-member': d => sure(`${S.st.members.find(m => m.id === +d.id).name} wirklich kicken?`, 'Kicken', async () => { await call('member_delete', { p_id: +d.id }); await sync(); }),
   req: async d => { const q = S.st.requests.find(x => x.id === +d.id); if (d.y) return acceptReq(q); await call('request_delete', { p_id: q.id }); await sync(); },
+  reset: () => sure('Einnahmen auf 0 setzen? Die Bestellungen bleiben erhalten.', 'Auf 0 setzen', async () => { await call('stats_reset'); await sync(); toast('Einnahmen stehen wieder auf 0.'); }),
   pwzeigen: () => { S.pw = !S.pw; paint(); },
   import: async () => { const n = await importCatalog(toast); toast(n ? `${num(n)} Items dazugekommen.` : 'Alles schon da.'); paint(); },
 };
@@ -412,7 +434,7 @@ const F = {
     sure(`${t} bei ${num(ids.length)} Items?`, 'Ja, ändern', async () => { await patch(ids, p); order = null; fillGrid(true); toast(`${num(ids.length)} Items geändert.`); });
   },
   order: async f => {
-    const id = await call('order', { p_cart: [...S.cart].map(([k, qty]) => { const t = teile(k); return { id: t.id, qty, ench: t.e || {} }; }), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: '', p_note: f.note, p_offer: f.offer === '' ? null : +f.offer, p_tip: +f.tip || 0 });
+    const id = await call('order', { p_cart: [...S.cart].map(([k, qty]) => { const t = teile(k); return { id: t.id, qty, ench: t.e || {} }; }), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: '', p_note: f.note, p_offer: f.preis === 'eigen' ? +f.offer : null, p_tip: +f.tip || 0 });
     S.cart.clear(); dlg.close(); S.view = 'orders'; await sync(); S.boardFilter = 'offen'; S.order = +id; paint(); scrollTo(0, 0); ton.play('bestellt'); regen(); toast('Bestellt! Schreib im Chat, wenn noch was ist.');
   },
   offer: async (f, d, el) => { await call('offer', { p_order: +d.id, p_amount: +f.n }); el.reset(); await sync(); },

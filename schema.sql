@@ -149,6 +149,7 @@ create index if not exists orders_member on shop.orders (member_id);
 alter table shop.orders add column if not exists tip int not null default 0 check (tip between 0 and 1000000);  -- Trinkgeld, kommt zum Preis dazu
 alter table shop.orders add column if not exists done_at timestamptz;  -- wann sie angekommen ist (für die Statistik)
 update shop.orders set done_at = updated_at where status = 'geliefert' and done_at is null;
+alter table shop.settings add column if not exists stats_since timestamptz;  -- ab wann die Einnahmen zählen (Knopf "Zurücksetzen")
 -- Lieferung zu Koordinaten kostet fest 5 Dias
 alter table shop.settings alter column delivery_fee set default 5;
 update shop.settings set delivery_fee = 5 where id = 1;
@@ -389,27 +390,30 @@ begin
       where i.rev > p_since and (p_since > 0 or (not i.gone and (i.visible or prices(m))))), '[]'));
 end $$;
 
--- Einnahmen aus fertigen Bestellungen, Woche ab Montag nach deutscher Zeit. Sieht nur der Owner.
+-- Einnahmen dieser Woche aus fertigen Bestellungen, ab Montag nach deutscher Zeit
+-- oder ab dem letzten Zurücksetzen. Sieht nur der Owner.
 create or replace function shop.stats() returns jsonb
 language sql stable set search_path = shop, extensions, public as $$
-  with g as (select (price + tip)::bigint d, tip, customer, lines, (coalesce(done_at, updated_at) at time zone 'Europe/Berlin')::date tag
-               from orders where status = 'geliefert'),
-       h as (select (now() at time zone 'Europe/Berlin')::date heute)
+  with w as (select date_trunc('week', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin' ab, stats_since from settings),
+       g as (select (price + tip)::bigint d, tip, customer, lines from orders, w
+               where status = 'geliefert' and coalesce(done_at, updated_at) >= greatest(w.ab, w.stats_since))
   select jsonb_build_object(
-    'heute', coalesce((select sum(d) from g, h where tag = heute), 0),
-    'monat', coalesce((select sum(d) from g, h where tag >= date_trunc('month', heute::timestamp)::date), 0),
-    'gesamt', coalesce((select sum(d) from g), 0),
-    'anzahl', (select count(*) from g),
+    'wochen', jsonb_build_array(jsonb_build_object('d', coalesce((select sum(d) from g), 0), 'n', (select count(*) from g))),
+    'reset', (select stats_since from w where stats_since >= ab),
     'tip', coalesce((select sum(tip) from g), 0),
-    'wochen', (select jsonb_agg(jsonb_build_object('ab', w.ab, 'd', coalesce(x.d, 0), 'n', coalesce(x.n, 0)) order by w.ab)
-        from h, lateral (select (date_trunc('week', heute::timestamp) - k * interval '7 days')::date ab from generate_series(0, 7) k) w
-        left join lateral (select sum(d) d, count(*) n from g where tag >= w.ab and tag < w.ab + 7) x on true),
     'items', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'qty', t.q) order by t.q desc, t.name) from (
         select (l->>'item_id')::bigint id, l->>'name' as name, sum((l->>'qty')::bigint * (l->>'amount')::bigint) q
           from g, jsonb_array_elements(g.lines) l group by 1, 2 order by 3 desc, 2 limit 5) t), '[]'),
     'kunden', coalesce((select jsonb_agg(jsonb_build_object('name', t.customer, 'd', t.d) order by t.d desc, t.customer) from (
         select customer, sum(d) d from g group by 1 order by 2 desc, 1 limit 3) t), '[]'))
 $$;
+
+create or replace function public.duso_stats_reset(p_token text) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+begin
+  perform me(p_token, array['chef']);
+  update settings set stats_since = clock_timestamp() where id = 1;
+end $$;
 
 -- Alles außer dem Sortiment. p_hash = letzter bekannter Stand; ist nichts neu, kommt nur {"same":true}.
 create or replace function public.duso_state(p_token text, p_hash text default '') returns jsonb
@@ -425,7 +429,7 @@ begin
   end if;
   select jsonb_build_object(
     'me', jsonb_build_object('name', m.name, 'role', m.role, 'prices', prices(m)),
-    'settings', to_jsonb(s) - 'id',
+    'settings', to_jsonb(s) - 'id' - 'stats_since',
     'orders', coalesce((select jsonb_agg(
         to_jsonb(o) - 'member_id' - 'customer_seen' - 'shop_seen' || jsonb_build_object(
           'unread', exists (select 1 from messages x where x.order_id = o.id and x.side <> side(m)
