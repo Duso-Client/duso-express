@@ -98,6 +98,9 @@ main { max-width: 1400px; margin: auto; padding: 1.5rem 1.25rem 9rem; }
 .preis { display: flex; align-items: center; justify-content: space-between; gap: .4rem; min-height: 40px; } .preis .dia { font-size: 1.2rem; }
 .item[data-act=show] { cursor: pointer; } .im-korb { color: var(--brass); font-weight: 600; font-size: .95rem; text-align: right; } .item.drin { box-shadow: inset 0 0 0 3px var(--brass); } .gross { font-size: 1.7rem; font-weight: 600 !important; padding: .7rem !important; text-align: center; }
 .item.weg > .slot img, .item.weg .name { opacity: .45; }
+.reiter { display: flex; margin-bottom: 1rem; } .reiter button { padding: .6rem 1.3rem; border: 0; background: var(--card); color: inherit; font: inherit; font-weight: 600; cursor: pointer; } .reiter button:hover { background: #1a6e46; } .reiter [aria-pressed=true] { background: var(--brass); color: #1c1a10; }
+.liste { display: grid; gap: .5rem; } .item.zeile { grid-template: auto / 52px 1fr 190px; align-items: center; gap: .9rem; padding: .5rem .8rem; } .item.zeile:hover { transform: none; } .item.zeile > .slot { width: 52px; height: 52px; aspect-ratio: auto; padding: 4px; } .item.zeile > .slot img { width: 40px; height: 40px; } .leer-lager .name small { color: #ff8b7b; }
+@media (max-width: 520px) { .item.zeile { grid-template-columns: 44px 1fr 120px; gap: .6rem; } .item.zeile > .slot { width: 44px; height: 44px; } }
 .lager { display: flex; gap: .5rem; align-items: center; font-size: .9rem; color: var(--soft); } .lager input { min-width: 0; flex: 1; padding: .35rem .6rem; font-size: 1.05rem !important; }
 .pe { display: flex; gap: .45rem; align-items: center; } .pe .di { width: 26px; height: 26px; } .pe input { min-width: 0; flex: 1; padding-inline: .6rem; font-weight: 600 !important; font-size: 1.15rem; }
 .nix { padding: 3rem 1rem; text-align: center; color: var(--soft); }

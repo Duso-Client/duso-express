@@ -22,7 +22,7 @@ document.addEventListener('error', e => { const i = e.target; if (i.dataset?.kop
 const pic = i => { const k = i?.icon || '', u = k && cached(k); return u ? h`<img alt="" src="${u}">` : k && !direct(k) ? h`<img alt="" data-icon="${k}">` : h`<img alt="" class="fehlt">`; };
 
 /* ---------- Zustand ---------- */
-const S = { token: ls.get('token'), info: null, st: null, items: new Map(), rev: 0, view: 'shop', order: null, cat: '', q: '', only: '', sort: '', shown: 0, cart: new Map((ls.get('cart') || []).map(([k, q]) => [String(k), q])), boardFilter: 'offen', pw: true };
+const S = { token: ls.get('token'), info: null, st: null, items: new Map(), rev: 0, view: 'shop', order: null, cat: '', q: '', only: '', sort: '', lager: false, lsort: 'viel', shown: 0, cart: new Map((ls.get('cart') || []).map(([k, q]) => [String(k), q])), boardFilter: 'offen', pw: true };
 const chef = () => S.st?.me.role === 'chef', prices = () => !!S.st?.me.prices, team = () => S.st && S.st.me.role !== 'kunde';
 const call = (fn, a = {}) => rpc('duso_' + fn, { p_token: S.token, ...a });
 
@@ -85,7 +85,7 @@ async function sync() {
     if (!old.settings.is_open && n.settings.is_open && !team()) { ton.play('nachricht'); toast('Der Shop ist wieder offen!'); }
     if (S.view === 'orders' || S.view === 'people') paint(); else head();
   }
-  if (fresh) { for (const id of fresh) tile(id); counts(); cart(); }
+  if (fresh) { for (const id of fresh) tile(id); counts(); cart(); lagerZahl(); }
 }
 async function loadItems() {
   const r = await call('items', { p_since: S.rev }), ids = [];
@@ -186,27 +186,35 @@ function catsHtml() {
   return h`${b('')}<h3>Minecraft</h3>${c.van.map(b)}${c.mods.length ? h`<h3>Unsere Mods</h3>${c.mods.map(b)}` : ''}`;
 }
 function counts() { const e = $('.cats'); if (e) e.innerHTML = catsHtml().s; }
+const lagerAn = () => S.view === 'manage' && S.lager;
 function shopView() {
   const man = S.view === 'manage', c = catList();
   const opt = (v, t, cur) => h`<option value="${v}" ${v === cur ? new Raw('selected') : ''}>${t}</option>`;
   return h`<div class="shop"><div class="cats" role="group" aria-label="Kategorien">${catsHtml()}</div><section>
-    <div class="suche"><input type="search" id="q" placeholder="Item suchen" aria-label="Item suchen" value="${S.q}">
+    ${man && h`<div class="reiter">${[[false, 'Preise'], [true, 'Auf Lager']].map(([v, t]) => h`<button data-act="lager" data-n="${v ? 1 : 0}" aria-pressed="${String(S.lager === v)}">${t}</button>`)}</div>`}
+    <div class="suche"><input type="search" id="q" placeholder="${lagerAn() ? 'Item suchen und Menge eintragen' : 'Item suchen'}" aria-label="Item suchen" value="${S.q}">
       <select class="cats-m" data-ch="cat" aria-label="Kategorie">${opt('', 'Alles', S.cat)}<optgroup label="Minecraft">${c.van.map(k => opt(k, k, S.cat))}</optgroup><optgroup label="Unsere Mods">${c.mods.map(k => opt(k, k, S.cat))}</optgroup></select></div>
-    ${man && h`<div class="tools"><select data-ch="only" aria-label="Filter">${[['', 'Alle Items'], ['shown', 'Im Shop'], ['hidden', 'Nicht im Shop']].map(([v, t]) => opt(v, t, S.only))}</select><select data-ch="sort" aria-label="Reihenfolge">${[['', 'Normale Reihenfolge'], ['teuer', 'Teuerste zuerst'], ['billig', 'Günstigste zuerst'], ['neu', 'Zuletzt geändert']].map(([v, t]) => opt(v, t, S.sort))}</select></div>`}
-    ${!man && h`<div id="oben"></div>`}<div class="grid" id="grid"></div><div id="mehr"></div></section></div>`;
+    ${lagerAn() && h`<div class="tools"><select data-ch="lsort" aria-label="Reihenfolge">${[['viel', 'Meiste zuerst'], ['wenig', 'Wenigste zuerst'], ['name', 'Von A bis Z']].map(([v, t]) => opt(v, t, S.lsort))}</select><span class="soft" id="lager-n"></span></div>`}
+    ${man && !S.lager && h`<div class="tools"><select data-ch="only" aria-label="Filter">${[['', 'Alle Items'], ['shown', 'Im Shop'], ['hidden', 'Nicht im Shop']].map(([v, t]) => opt(v, t, S.only))}</select><select data-ch="sort" aria-label="Reihenfolge">${[['', 'Normale Reihenfolge'], ['teuer', 'Teuerste zuerst'], ['billig', 'Günstigste zuerst'], ['neu', 'Zuletzt geändert']].map(([v, t]) => opt(v, t, S.sort))}</select></div>`}
+    ${!man && h`<div id="oben"></div>`}<div class="${lagerAn() ? 'liste' : 'grid'}" id="grid"></div><div id="mehr"></div></section></div>`;
 }
 const fold = s => s.toLowerCase().replaceAll('ß', 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 function filtered() {
   if (order) return order;
   const q = fold(S.q.trim()).split(/\s+/).filter(Boolean);
-  order = [...S.items.values()].filter(i => live(i) && (!S.cat || i.category === S.cat) && (S.only !== 'hidden' || !i.visible) && (S.only !== 'shown' || i.visible) && (!q.length || (t => q.every(w => t.includes(w)))(fold(i.name + ' ' + i.icon.slice(0, 80).replaceAll('_', ' ') + ' ' + i.category))));
+  order = [...S.items.values()].filter(i => live(i) && (!lagerAn() || q.length || i.stock != null) && (!S.cat || i.category === S.cat) && (S.only !== 'hidden' || !i.visible) && (S.only !== 'shown' || i.visible) && (!q.length || (t => q.every(w => t.includes(w)))(fold(i.name + ' ' + i.icon.slice(0, 80).replaceAll('_', ' ') + ' ' + i.category))));
   const rank = i => { const k = VAN.indexOf(i.category); return k < 0 ? 99 : k; };
   order.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
   if (q.length) { const n = q.join(' '), sc = i => { const f = fold(i.name); return f === n ? 0 : f.startsWith(n) ? 1 : f.includes(n) ? 2 : 3; }; order.sort((a, b) => sc(a) - sc(b)); }
-  if (S.view === 'manage' && S.sort) order.sort(S.sort === 'teuer' ? (a, b) => b.price - a.price : S.sort === 'billig' ? (a, b) => a.price - b.price : (a, b) => (b.changed || '').localeCompare(a.changed || ''));
+  if (lagerAn()) { if (!q.length) order.sort(S.lsort === 'name' ? (a, b) => a.name.localeCompare(b.name, 'de') : S.lsort === 'wenig' ? (a, b) => a.stock - b.stock : (a, b) => b.stock - a.stock); }
+  else if (S.view === 'manage' && S.sort) order.sort(S.sort === 'teuer' ? (a, b) => b.price - a.price : S.sort === 'billig' ? (a, b) => a.price - b.price : (a, b) => (b.changed || '').localeCompare(a.changed || ''));
   return order;
 }
+const lagerZahl = () => { const e = $('#lager-n'); if (!e) return; const l = [...S.items.values()].filter(i => live(i) && i.stock != null); e.textContent = l.length ? `${num(l.length)} ${l.length === 1 ? 'Item' : 'Items'}, zusammen ${num(l.reduce((a, i) => a + i.stock, 0))} Stück` : ''; };
+const lagerHtml = i => h`<article class="item zeile ${i.stock === 0 ? 'leer-lager' : ''}" data-id="${i.id}"><div class="slot">${pic(i)}</div><div class="name">${i.name}<small>${i.stock == null ? 'Noch nichts eingetragen' : i.stock === 0 ? 'Ausverkauft' : i.category}</small></div>
+    <label class="lager">Lager<input type="number" inputmode="numeric" min="0" max="1000000" value="${i.stock ?? ''}" placeholder="–" data-ch="stock" data-id="${i.id}" aria-label="Auf Lager: ${i.name}"></label></article>`;
 function tileHtml(i) {
+  if (lagerAn()) return lagerHtml(i);
   const out = i.stock === 0, man = S.view === 'manage', im = [...S.cart].reduce((a, [k, q]) => a + (teile(k).id === i.id ? q : 0), 0);
   return h`<article class="item ${!man && drin(i.id) ? 'drin' : ''} ${!i.visible ? 'weg' : ''}" data-id="${i.id}" ${man ? '' : new Raw('data-act="show"')}><button class="slot" data-act="${man ? 'edit' : 'show'}" data-id="${i.id}" aria-label="${i.name} ansehen">${pic(i)}</button>
     <div class="name">${i.name}<small>${per(i)}${!man && i.stock != null ? out ? ', ausverkauft' : `, noch ${num(i.stock)}` : ''}</small>${man && i.changed && h`<small>Geändert: ${when(i.changed)}</small>`}</div>
@@ -218,7 +226,8 @@ function fillGrid(reset) {
   if (reset) { obenTipps(); S.shown = 0; g.innerHTML = ''; vorladen(l.slice(0, 700).map(i => i.icon)); }
   const part = l.slice(S.shown, S.shown + 90); S.shown += part.length;
   g.insertAdjacentHTML('beforeend', h`${part.map(tileHtml)}`.s); hydrate(g);
-  const m = $('#mehr'); m.innerHTML = l.length ? '' : h`<p class="nix">Hier gibt es nichts. Such nach etwas anderem oder nimm eine andere Kategorie.</p>`.s;
+  lagerZahl();
+  const m = $('#mehr'); m.innerHTML = l.length ? '' : lagerAn() && !S.q.trim() ? h`<p class="nix">Noch nichts auf Lager. Such oben ein Item und trag ein, wie viele ihr habt.</p>`.s : h`<p class="nix">Hier gibt es nichts. Such nach etwas anderem oder nimm eine andere Kategorie.</p>`.s;
   if (S.shown < l.length) more.observe(m); else more.unobserve(m);
 }
 const more = new IntersectionObserver(e => { if (e[0].isIntersecting) { more.unobserve(e[0].target); fillGrid(); } }, { rootMargin: '700px' });
@@ -430,6 +439,7 @@ const A = {
   sperr: async d => { const m = S.st.members.find(x => x.id === +d.id); await call('member_save', { p_id: m.id, p_name: m.name, p_role: m.role, p_active: !m.active, p_pass: null, p_can_price: m.can_price }); await sync(); },
   gate: d => gate(d.m), go: d => { S.view = d.v; order = null; S.only = ''; if (d.v !== 'orders') S.order = null; paint(); scrollTo(0, 0); },
   logout: async () => { await rpc('duso_logout', { p_token: S.token }).catch(() => {}); leave(); },
+  lager: d => { S.lager = d.n === '1'; S.q = ''; S.cat = ''; S.only = ''; order = null; paint(); scrollTo(0, 0); if (S.lager) $('#q')?.focus(); },
   cat: d => { S.cat = d.c; order = null; counts(); const s = $('.cats-m'); if (s) s.value = S.cat; fillGrid(true); scrollTo(0, 0); },
   show: d => showItem(S.items.get(+d.id)),
   setz: d => setQty(+d.n),
@@ -483,6 +493,7 @@ const setQty = n => { const f = dlg.querySelector('[name=qty]'); f.value = Math.
 const sumUp = f => { const i = S.items.get(+f.form.dataset.id); for (const b of dlg.querySelectorAll('[data-act=setz]')) b.setAttribute('aria-pressed', String(b.dataset.n === f.value)); $('#sum').innerHTML = dia(cost(i, Math.max(1, +f.value || 1), wahl)).s; };
 const C = {
   rolle: e => { e.form.querySelector('[data-nur-team]').hidden = e.value !== 'team'; },
+  lsort: e => { S.lsort = e.value; order = null; fillGrid(true); },
   cat: e => A.cat({ c: e.value }), only: e => { S.only = e.value; order = null; fillGrid(true); }, sort: e => { S.sort = e.value; order = null; fillGrid(true); }, bf: e => { S.boardFilter = e.value; paint(); },
   stock: async e => { if (!e.checkValidity()) throw new Error('Gib beim Lager eine Zahl ab 0 ein.'); await patch([+e.dataset.id], { stock: e.value === '' ? null : +e.value }); mark(e); toast(e.value === '' ? 'Lager wird nicht mehr gezählt.' : `Lager gespeichert: ${num(+e.value)} Stück.`); },
   price: async e => { if (e.value === '' || !e.checkValidity()) throw new Error('Gib einen Preis ab 0 Dias ein.'); await patch([+e.dataset.id], { price: +e.value }); mark(e); }, vis: async e => patch([+e.dataset.id], { visible: e.checked }),
