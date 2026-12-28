@@ -203,3 +203,11 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 .wochen li { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 172px; min-width: 0; font-size: .85rem; } .wochen b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .wochen i { width: min(100%, 42px); background: var(--pine3); } .wochen .jetzt i { background: var(--brass); } .wochen span { width: 100%; text-align: center; color: var(--soft); border-top: 2px solid var(--line); padding: .2rem 0; } .bester { margin-bottom: .5rem; }
 @media (max-width: 860px) { .statistik .two { grid-template-columns: 1fr; } }
+
+/* Menge im Item-Fenster */
+.wieviel { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: .5rem; } .wieviel legend { font-weight: 600; padding: 0 0 .4rem; }
+.fest { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; } .stell { display: grid; grid-template-columns: 54px minmax(0, 1fr) 54px 64px; gap: .5rem; }
+.wieviel button { background: var(--feld); color: var(--ink); border: 2px solid var(--line); font-weight: 600; font-size: 1.25rem; min-height: 50px; padding: 0; } .wieviel button:hover { background: var(--pine2); }
+.wieviel button[aria-pressed=true] { background: var(--brass); border-color: var(--brass); color: #1f1503; } .wieviel button:disabled { opacity: .4; cursor: not-allowed; }
+.stell input { appearance: textfield; -moz-appearance: textfield; } .stell input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+@media (max-width: 520px) { .vz { flex-wrap: wrap; } .vz .stufen { flex-wrap: wrap; } }

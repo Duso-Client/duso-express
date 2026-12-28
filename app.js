@@ -162,7 +162,7 @@ function paint() {
 }
 
 /* ---------- Shop & Sortiment ---------- */
-const VAN = ['Steine & Erde', 'Holz', 'Farbige Blöcke', 'Deko & Nützliches', 'Pflanzen & Natur', 'Erze & Material', 'Werkzeug & Kampf', 'Essen', 'Redstone & Schienen', 'Tränke, Platten & Sammeln', 'Spawn-Eier'];
+const VAN = ['Steine & Erde', 'Holz', 'Farbige Blöcke', 'Deko', 'Pflanzen', 'Erze & Material', 'Werkzeug & Kampf', 'Essen', 'Redstone', 'Tränke, Platten & Sammeln', 'Spawn-Eier'];
 let order = null;
 const live = i => S.view === 'manage' || i.visible;
 function catList() {
@@ -225,11 +225,15 @@ const top = t => h`<div class="dlg-top"><h2>${t}</h2><button type="button" class
 let wahl = {};
 const eBtns = l => l.map(x => h`<div class="vz"><span>${x.n}<small>${dia(x.p)} ${x.max > 1 ? 'pro Stufe' : ''}</small></span><span class="stufen">${Array.from({ length: x.max }, (_, n) => h`<button type="button" data-act="ench" data-k="${x.k}" data-l="${n + 1}" aria-pressed="${String(wahl[x.k] === n + 1)}" aria-label="${x.n} ${ROM[n + 1]}">${x.max > 1 ? ROM[n + 1] : 'Ja'}</button>`)}</span></div>`);
 function showItem(i) {
-  wahl = {}; const vz = passt(i);
+  wahl = {}; const vz = passt(i), max = Math.min(9999, i.stock ?? 9999), n = S.cart.get(String(i.id)) || 1;
   openDlg(h`<form class="dlg" data-form="add" data-id="${i.id}">${top(i.name)}<div class="row" style="flex-wrap:nowrap;align-items:start;gap:1.2rem"><div class="slot" style="width:170px">${pic(i)}</div><div class="stack" style="gap:.4rem"><p class="soft">${i.category}</p><p>${dia(i.price)} ${per(i)}</p>${i.stock != null && h`<p>Noch ${num(i.stock)} auf Lager</p>`}</div></div>
-    <label class="f">${i.amount > 1 ? `Wie viele Pakete zu je ${num(i.amount)} Stück?` : 'Wie viele Stück?'}<input name="qty" type="number" inputmode="numeric" min="1" max="${Math.min(9999, i.stock ?? 9999)}" value="${S.cart.get(String(i.id)) || ''}" placeholder="Zahl eingeben" required autofocus data-ch="sum" class="gross"></label>
+    <fieldset class="wieviel"><legend>${i.amount > 1 ? `Wie viele Pakete zu je ${num(i.amount)} Stück?` : 'Wie viele Stück?'}</legend>
+      <div class="fest">${[1, 16, 32, 64].map(x => h`<button type="button" data-act="setz" data-n="${x}" aria-pressed="${String(x === n)}" ${x > max ? new Raw('disabled') : ''}>${x}</button>`)}</div>
+      <div class="stell"><button type="button" data-act="mehr" data-n="-1" aria-label="Eins weniger">−</button><input name="qty" type="number" inputmode="numeric" min="1" max="${max}" value="${n}" required data-ch="sum" class="gross" aria-label="Eigene Zahl"><button type="button" data-act="mehr" data-n="1" aria-label="Eins mehr">+</button><button type="button" data-act="mehr" data-n="64" aria-label="64 mehr">+64</button></div>
+      <small class="soft">Oder tipp einfach deine eigene Zahl ein.</small></fieldset>
     ${vz.length > 0 && h`<fieldset class="vzs"><legend>Verzauberungen (kosten extra pro Stück)</legend>${eBtns(vz)}</fieldset>`}
-    <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${dia(cost(i, S.cart.get(String(i.id)) || 1))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
+    <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${dia(cost(i, n))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
+  if (matchMedia('(pointer: fine)').matches) dlg.querySelector('[name=qty]').select();
 }
 function editItem(i) {
   const n = !i; i ||= { name: '', category: S.cat || 'Eigenes', icon: '', amount: 1, price: 1, visible: true };
@@ -376,6 +380,8 @@ const A = {
   logout: async () => { await rpc('duso_logout', { p_token: S.token }).catch(() => {}); leave(); },
   cat: d => { S.cat = d.c; order = null; counts(); const s = $('.cats-m'); if (s) s.value = S.cat; fillGrid(true); scrollTo(0, 0); },
   show: d => showItem(S.items.get(+d.id)),
+  setz: d => setQty(+d.n),
+  mehr: d => { const v = Math.floor(+dlg.querySelector('[name=qty]').value || 0); setQty(+d.n === 64 && v === 1 ? 64 : v + +d.n); },
   ench: d => {
     const x = ench().find(e => e.k === d.k), l = +d.l;
     if (wahl[x.k] === l) delete wahl[x.k]; else { for (const y of ench()) if (y.k !== x.k && y.x.some(g => x.x.includes(g))) delete wahl[y.k]; wahl[x.k] = l; }
@@ -422,7 +428,8 @@ const F = {
   settings: async f => { await call('settings', { p_set: { notice: f.notice, pickup_place: f.pickup_place, is_open: S.st.settings.is_open } }); await sync(); toast('Gespeichert.'); },
 };
 async function login(token, name) { S.token = token; ls.set('token', token); ls.set('name', name.trim()); await enter(); }
-const sumUp = f => { const i = S.items.get(+f.form.dataset.id); $('#sum').innerHTML = dia(cost(i, Math.max(1, +f.value || 1), wahl)).s; };
+const setQty = n => { const f = dlg.querySelector('[name=qty]'); f.value = Math.max(1, Math.min(+f.max || 1, n)); sumUp(f); };
+const sumUp = f => { const i = S.items.get(+f.form.dataset.id); for (const b of dlg.querySelectorAll('[data-act=setz]')) b.setAttribute('aria-pressed', String(b.dataset.n === f.value)); $('#sum').innerHTML = dia(cost(i, Math.max(1, +f.value || 1), wahl)).s; };
 const C = {
   rolle: e => { e.form.querySelector('[data-nur-team]').hidden = e.value !== 'team'; },
   menge: e => { const id = +e.dataset.id; try { menge(id, +e.value); } finally { e.value = S.cart.get(String(id)) || ''; e.closest('.item').classList.toggle('drin', drin(id)); } },
