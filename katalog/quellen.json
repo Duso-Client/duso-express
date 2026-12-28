@@ -1,0 +1,168 @@
+{
+ "src": [
+  {
+   "mod": "Create",
+   "url": "https://cdn.modrinth.com/data/LNytGWDc/versions/UjX6dr61/create-1.21.1-6.0.10.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Aeronautics",
+   "url": "https://cdn.modrinth.com/data/oWaK0Q19/versions/demX2roU/create-aeronautics-bundled-1.21.1-1.3.3.jar",
+   "nested": [
+    1025188,
+    25457495,
+    8
+   ],
+   "need": 25055693
+  },
+  {
+   "mod": "Create Aeronautics",
+   "url": "https://cdn.modrinth.com/data/oWaK0Q19/versions/demX2roU/create-aeronautics-bundled-1.21.1-1.3.3.jar",
+   "nested": [
+    26482784,
+    786613,
+    8
+   ],
+   "need": 773569
+  },
+  {
+   "mod": "Create Aeronautics",
+   "url": "https://cdn.modrinth.com/data/oWaK0Q19/versions/demX2roU/create-aeronautics-bundled-1.21.1-1.3.3.jar",
+   "nested": [
+    27269507,
+    5862486,
+    8
+   ],
+   "need": 5918272
+  },
+  {
+   "mod": "Create Big Cannons",
+   "url": "https://cdn.modrinth.com/data/GWp4jCJj/versions/bOiDu0LS/createbigcannons-5.11.7%2Bmc.1.21.1.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Deco",
+   "url": "https://cdn.modrinth.com/data/sMvUb4Rb/versions/gpYsjYWc/createdeco-2.2.0.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Encased",
+   "url": "https://cdn.modrinth.com/data/hSSqdyU1/versions/tFR79nyG/Create%20Encased-1.21.1-1.10.1-fix1.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Stuff 'N Additions",
+   "url": "https://cdn.modrinth.com/data/aq9qUUQG/versions/jsZVY2a0/create-stuff-additions_neoforge-1.21.1_v2.1.5a.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Crafts & Additions",
+   "url": "https://cdn.modrinth.com/data/kU1G12Nn/versions/hsjVajlP/createaddition-1.7.2.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Copycats+",
+   "url": "https://cdn.modrinth.com/data/UT2M39wf/versions/zLlVJXf0/copycats-3.0.11%2Bmc.1.21.1-neoforge.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Interiors",
+   "url": "https://cdn.modrinth.com/data/r4Knci2k/versions/gBrfZy6S/interiors-1.21.1-neoforge-0.6.1.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Steam 'n' Rails",
+   "url": "https://cdn.modrinth.com/data/L3Jv0QZI/versions/czVeSmZo/railways-0.3.0-beta.2%2Bneoforge-mc1.21.1.jar",
+   "nested": null
+  },
+  {
+   "mod": "Farmer's Delight",
+   "url": "https://cdn.modrinth.com/data/R2OftAxM/versions/XTVZDOol/FarmersDelight-1.21.1-1.3.4.jar",
+   "nested": null
+  },
+  {
+   "mod": "Sophisticated Backpacks",
+   "url": "https://cdn.modrinth.com/data/TyCTlI4b/versions/EMF5GBdO/sophisticatedbackpacks-1.21.1-3.26.28.2310.jar",
+   "nested": null
+  },
+  {
+   "mod": "Supplementaries",
+   "url": "https://cdn.modrinth.com/data/fFEIiSDQ/versions/kvlMrZR2/supplementaries-1.21.1-4.1.9-neoforge.jar",
+   "nested": null
+  }
+ ],
+ "ns": {
+  "create": [
+   0
+  ],
+  "aeronautics": [
+   1
+  ],
+  "offroad": [
+   2
+  ],
+  "simulated": [
+   3
+  ],
+  "createbigcannons": [
+   4
+  ],
+  "createdeco": [
+   5
+  ],
+  "createcasing": [
+   6
+  ],
+  "create_sa": [
+   7
+  ],
+  "createaddition": [
+   8
+  ],
+  "copycats": [
+   9
+  ],
+  "interiors": [
+   10
+  ],
+  "railways": [
+   11
+  ],
+  "biomesoplenty": [
+   11
+  ],
+  "blue_skies": [
+   11
+  ],
+  "byg": [
+   11
+  ],
+  "create_dd": [
+   11
+  ],
+  "hexcasting": [
+   11
+  ],
+  "natures_spirit": [
+   11
+  ],
+  "quark": [
+   11
+  ],
+  "tfc": [
+   11
+  ],
+  "twilightforest": [
+   11
+  ],
+  "farmersdelight": [
+   12
+  ],
+  "sophisticatedbackpacks": [
+   13
+  ],
+  "supplementaries": [
+   14
+  ]
+ }
+}
