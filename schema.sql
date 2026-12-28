@@ -58,7 +58,7 @@ update shop.settings set enchants = '[
   {"k": "loyalty", "n": "Treue", "max": 3, "p": 5, "on": "(:trident$)|:enchanted_book$", "x": ["treue"]},
   {"k": "channeling", "n": "Entladung", "max": 1, "p": 12, "on": "(:trident$)|:enchanted_book$", "x": ["blitz"]},
   {"k": "riptide", "n": "Sog", "max": 3, "p": 8, "on": "(:trident$)|:enchanted_book$", "x": ["treue", "blitz"]},
-  {"k": "impaling", "n": "Harpune", "max": 5, "p": 3, "on": "(:trident$)|:enchanted_book$", "x": []},
+  {"k": "impaling", "n": "Harpune", "max": 5, "p": 3, "on": "(:trident$)|:enchanted_book$", "x": ["schaden"]},
   {"k": "density", "n": "Dichte", "max": 5, "p": 5, "on": "(:mace$)|:enchanted_book$", "x": ["schaden"]},
   {"k": "breach", "n": "Durchbruch", "max": 4, "p": 5, "on": "(:mace$)|:enchanted_book$", "x": ["schaden"]},
   {"k": "wind_burst", "n": "Windstoß", "max": 3, "p": 15, "on": "(:mace$)|:enchanted_book$", "x": []},
@@ -70,6 +70,9 @@ update shop.settings set enchants = '[
   {"k": "vanishing_curse", "n": "Fluch des Verschwindens", "max": 1, "p": 2, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": []}
 ]'
  where id = 1 and enchants = '[]';
+-- Harpune geht im Spiel nicht zusammen mit Schärfe, Bann, Nemesis, Dichte und Durchbruch (wichtig bei Büchern). Preise bleiben.
+update shop.settings set enchants = (select jsonb_agg(case when e->>'k' = 'impaling' then e || '{"x": ["schaden"]}' else e end order by o)
+  from jsonb_array_elements(enchants) with ordinality t(e, o)) where id = 1;
 
 create table if not exists shop.members (
   id          bigint generated always as identity primary key,
@@ -149,6 +152,18 @@ create index if not exists orders_member on shop.orders (member_id);
 alter table shop.orders add column if not exists tip int not null default 0 check (tip between 0 and 1000000);  -- Trinkgeld, kommt zum Preis dazu
 alter table shop.orders add column if not exists done_at timestamptz;  -- wann sie angekommen ist (für die Statistik)
 update shop.orders set done_at = updated_at where status = 'geliefert' and done_at is null;
+-- Rabattcodes: vergibt nur der Owner nach einer fertigen Bestellung. Gilt nur für diese Person und nur einmal.
+create table if not exists shop.coupons (
+  code        text primary key,
+  member_id   bigint not null references shop.members on delete cascade,
+  from_order  bigint unique references shop.orders on delete set null,
+  pct         int not null check (pct between 1 and 90),
+  used_order  bigint references shop.orders on delete set null,
+  used_at     timestamptz,
+  created_at  timestamptz not null default now()
+);
+alter table shop.orders add column if not exists discount int not null default 0;
+alter table shop.orders add column if not exists coupon text not null default '';
 alter table shop.settings add column if not exists stats_since timestamptz;  -- ab wann die Einnahmen zählen (Knopf "Zurücksetzen")
 -- Lieferung zu Koordinaten kostet fest 5 Dias
 alter table shop.settings alter column delivery_fee set default 5;
@@ -172,6 +187,7 @@ drop function if exists public.duso_member_save(text, bigint, text, text, boolea
 drop function if exists public.duso_settings(text, jsonb, text);
 drop function if exists public.duso_login(text, text);
 drop function if exists public.duso_order(text, jsonb, text, jsonb, text, text, int);
+drop function if exists public.duso_order(text, jsonb, text, jsonb, text, text, int, int);
 drop function if exists public.duso_request(text, text);
 drop function if exists public.duso_unlock(text, bigint);
 drop function if exists public.duso_login(text, text, text);
@@ -408,6 +424,29 @@ language sql stable set search_path = shop, extensions, public as $$
         select customer, sum(d) d from g group by 1 order by 2 desc, 1 limit 3) t), '[]'))
 $$;
 
+create or replace function public.duso_coupon(p_token text, p_order bigint, p_pct int) returns text
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token, array['chef']); o shop.orders; b bytea; c text;
+begin
+  select * into o from orders where id = p_order for update;
+  if o.id is null or o.status <> 'geliefert' then raise exception 'Rabatt gibt es erst, wenn die Bestellung fertig ist.'; end if;
+  if o.member_id is null then raise exception 'Diese Person ist nicht mehr auf der Liste.'; end if;
+  if p_pct is null or p_pct not between 1 and 90 then raise exception 'Gib 1 bis 90 Prozent ein.'; end if;
+  if exists (select 1 from coupons where from_order = o.id) then raise exception 'Für diese Bestellung gibt es schon einen Rabatt.'; end if;
+  b := gen_random_bytes(6);
+  select 'DUSO-' || string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', get_byte(b, i) % 32 + 1, 1), '') into c from generate_series(0, 5) i;
+  insert into coupons (code, member_id, from_order, pct) values (c, o.member_id, o.id, p_pct);
+  perform say(o.id, 'shop', m.name, p_pct || ' % Rabatt auf deinen nächsten Einkauf! Code: ' || c || '. Du findest ihn an der Kasse.', true);
+  return c;
+end $$;
+
+create or replace function public.duso_coupon_delete(p_token text, p_code text) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+begin
+  perform me(p_token, array['chef']);
+  delete from coupons where code = p_code and used_at is null;
+end $$;
+
 create or replace function public.duso_stats_reset(p_token text) returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
 begin
@@ -438,6 +477,8 @@ begin
               'body', x.body, 'event', x.is_event, 'at', x.at) order by x.id), '[]') from messages x where x.order_id = o.id)
         ) order by o.id desc)
       from (select * from orders where m.role <> 'kunde' or member_id = m.id order by id desc limit 200) o), '[]')
+    ,'gutscheine', coalesce((select jsonb_agg(jsonb_build_object('code', code, 'pct', pct) order by created_at)
+        from coupons where member_id = m.id and used_at is null), '[]')
   ) into r from settings s;
   if m.role = 'chef' then
     r := r || jsonb_build_object(
@@ -445,6 +486,8 @@ begin
           'owner', is_owner, 'can_price', can_price, 'has_pass', pass is not null, 'pass', case when not is_owner then pass_text end, 'last_seen', date_trunc('hour', last_seen), 'is_me', id = m.id)
           order by not is_owner, role <> 'chef', role <> 'team', lower(name)) from members),
       'requests', coalesce((select jsonb_agg(to_jsonb(q) order by q.id) from requests q), '[]'),
+      'rabatte', coalesce((select jsonb_agg(jsonb_build_object('code', c.code, 'name', x.name, 'pct', c.pct, 'order', c.from_order,
+          'used', c.used_at is not null) order by c.used_at is not null, c.created_at desc) from coupons c join members x on x.id = c.member_id), '[]'),
       'stats', stats());
   end if;
   h := md5(r::text);
@@ -456,10 +499,10 @@ end $$;
 
 -- p_cart: [{"id":1,"qty":2,"ench":{"mending":1}}, ...]  Preise rechnet immer die Datenbank aus.
 create or replace function public.duso_order(p_token text, p_cart jsonb, p_delivery text, p_coords jsonb,
-  p_wish text, p_note text, p_offer int, p_tip int default 0) returns bigint
+  p_wish text, p_note text, p_offer int, p_tip int default 0, p_code text default '') returns bigint
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare m shop.members := me(p_token); s shop.settings; c record; i shop.items;
-        ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int; v record; pr bigint;
+        ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int; v record; pr bigint; k shop.coupons; rab int := 0;
 begin
   select * into s from settings;
   if not s.is_open then raise exception 'Der Shop hat gerade zu.'; end if;
@@ -497,9 +540,17 @@ begin
   end if;
   if p_offer is not null and p_offer not between 0 and 100000000 then raise exception 'Das Angebot passt nicht.'; end if;
   if coalesce(p_tip, 0) not between 0 and 1000000 then raise exception 'Das Trinkgeld passt nicht.'; end if;
-  insert into orders (member_id, customer, lines, list_price, fee, price, offer, offer_by, delivery, coords, wish_time, tip)
-  values (m.id, m.name, ls, total, f, total + f, p_offer, case when p_offer is not null then 'kunde' end,
+  if btrim(coalesce(p_code, '')) <> '' then
+    if p_offer is not null then raise exception 'Rabattcode und eigener Preis gehen nicht zusammen.'; end if;
+    select * into k from coupons where code = upper(btrim(p_code)) and member_id = m.id for update;
+    if k.code is null then raise exception 'Diesen Rabattcode gibt es nicht.'; end if;
+    if k.used_at is not null then raise exception 'Dieser Rabattcode ist schon eingelöst.'; end if;
+    rab := greatest(0, least(total - 1, (total * k.pct + 99) / 100));  -- aufgerundet, mindestens 1 Dia bleibt
+  end if;
+  insert into orders (member_id, customer, lines, list_price, discount, coupon, fee, price, offer, offer_by, delivery, coords, wish_time, tip)
+  values (m.id, m.name, ls, total, rab, coalesce(k.code, ''), f, total - rab + f, p_offer, case when p_offer is not null then 'kunde' end,
           p_delivery, co, left(btrim(coalesce(p_wish, '')), 60), coalesce(p_tip, 0)) returning id into oid;
+  if k.code is not null then update coupons set used_order = oid, used_at = now() where code = k.code; end if;
   perform say(oid, 'kunde', m.name, 'Bestellung aufgegeben', true);
   if p_offer is not null then perform say(oid, 'kunde', m.name, 'Preisvorschlag: ' || p_offer || ' Dias', true); end if;
   if btrim(coalesce(p_note, '')) <> '' then perform say(oid, 'kunde', m.name, left(btrim(p_note), 500), false); end if;
@@ -557,6 +608,7 @@ begin
       raise exception 'Schon angenommen. Schreib in den Chat, wenn du stornieren willst.';
     end if;
     perform restock(o.lines);
+    update coupons set used_order = null, used_at = null where used_order = o.id;  -- Rabatt gibt es zurück
   else
     -- Kunden dürfen nur bestätigen, dass sie ihre Sachen haben
     if m.role = 'kunde' and not (o.status = 'unterwegs' and p_status = 'geliefert') then raise exception 'Das darfst du nicht.'; end if;

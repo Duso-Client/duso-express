@@ -217,8 +217,12 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 .xyz { display: grid; grid-template-columns: 1fr 1fr 1fr 1.4fr; gap: .6rem; } .xyz[hidden], #co-eigen[hidden] { display: none; } .xyz input { min-width: 0; }
 .rechnung { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; margin: 0; background: var(--feld); padding: .9rem 1rem; } .rechnung dt { color: var(--soft); } .rechnung dd { margin: 0; justify-self: end; }
 .rechnung .ges { color: var(--ink); font-weight: 600; font-size: 1.15rem; border-top: 2px solid var(--line); padding-top: .5rem; margin-top: .2rem; } .rechnung dd.ges { justify-self: stretch; text-align: right; font-size: 1.4rem; } .bestell { width: 100%; font-size: 1.15rem; min-height: 50px; }
-.tipps small { color: var(--brass); } #oben:not(:empty) { margin-bottom: 1.2rem; }
+#oben:not(:empty) { margin-bottom: 1.2rem; }
 @media (max-width: 520px) { .xyz { grid-template-columns: 1fr 1fr; } .wahl label { padding: .7rem; } #oben .tipps { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 130px; overflow-x: auto; } }
 .wahl em { display: flex; align-items: center; gap: .3rem; }
 #oben, #oben .tipps { min-width: 0; max-width: 100%; } :has(> #oben) { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .preis-neu { color: var(--brass); }
+.vz .zu { color: var(--brass); } .vz .zu[hidden] { display: none; } .stufen button:disabled { opacity: .35; cursor: not-allowed; border-color: var(--line); }
+.codes { display: flex; flex-wrap: wrap; gap: .5rem; } .codes button { border: 2px solid var(--line); background: var(--feld); padding: .6rem .9rem; display: grid; text-align: left; } .codes button:hover { border-color: var(--brass); } .codes button b { font-size: 1.15rem; } .codes button[aria-pressed=true] { background: var(--brass); border-color: var(--brass); color: #1b1a10; }
+.rabatte { display: grid; gap: .5rem; } .rabatte .row { background: var(--feld); padding: .6rem .8rem; } .code { font-weight: 600; letter-spacing: .04em; user-select: all; }
+#co-codes[hidden] { display: none; }
