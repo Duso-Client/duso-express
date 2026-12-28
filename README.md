@@ -34,7 +34,7 @@ Die Webseite liegt auf GitHub. Bestellungen, Leute und Preise liegen in einer ko
 - **Kicken und sperren:** Unter *Leute*. Die Person fliegt sofort raus.
 - **Shop öffnen und schließen:** Ganz oben unter *Leute*.
 - **Updates:** Geänderte Dateien auf GitHub neu hochladen, nach etwa einer Minute sind sie online. Hat sich `schema.sql` geändert, diese nochmal im SQL Editor ausführen. Deine Daten bleiben erhalten.
-- **Musik, Töne, Ausloggen:** Oben rechts auf deinen Namen klicken.
+- **Ausloggen:** Oben rechts auf deinen Namen klicken.
 
 ## Gut zu wissen
 - Supabase pausiert kostenlose Projekte, wenn etwa eine Woche keiner da war. Im Supabase-Dashboard weckst du es wieder auf.

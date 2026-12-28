@@ -1,7 +1,5 @@
 // Fahrstuhlmusik und Sounds. Alles wird live im Browser erzeugt, es gibt keine Musikdateien und keine fremden Rechte.
-const V = { musik: 55, toene: 70 };   // Lautstärke 0 bis 100
-try { Object.assign(V, JSON.parse(localStorage.getItem('duso.laut') || '{}')); } catch { /* Standard */ }
-export const vol = k => V[k];
+const V = { musik: 18, toene: 50 };   // feste Lautstärke, 0 bis 100: Musik leise im Hintergrund
 const mv = () => V.musik / 100 * 1.1;
 
 let ac, out, mus, timer, next = 0, step = 0;
@@ -55,10 +53,6 @@ function music() {
   const go = V.musik > 0 && !document.hidden;
   mus.gain.cancelScheduledValues(ac.currentTime); mus.gain.setTargetAtTime(go ? mv() : 0, ac.currentTime, go ? .8 : .12);
   if (go) { next = Math.max(next, ac.currentTime + .1); timer = setInterval(sched, 180); sched(); }
-}
-export function setVol(k, v) {
-  V[k] = v; localStorage.setItem('duso.laut', JSON.stringify(V)); if (!ac) return;
-  if (k === 'musik') music(); else out.gain.setTargetAtTime(v / 100 * .9, ac.currentTime, .03);
 }
 
 export function play(k) {

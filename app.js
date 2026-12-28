@@ -58,7 +58,7 @@ function gate(mode = S.info?.setup ? 'setup' : 'login', msg = '') {
       <label class="f">Minecraft-Username<input name="name" required maxlength="20" value="${name}" autocomplete="username"></label>
       <label class="f">Shop-Passwort<input name="general" type="password" required autocomplete="off"></label>
       <p class="err" role="alert"></p><button class="btn">Weiter</button></form>`;
-  app.innerHTML = h`<div class="gate"><button class="btn alt gate-ton" data-act="menu">Musik und Töne</button>${demo && DEMO}<div class="gate-in"><div><img class="gate-logo" src="logo.svg" alt=""><h1>${S.info?.shop_name || 'Duso Express'}</h1><p class="gate-text">Der Shop für unseren Create-Server. Alle Blöcke, alle Maschinen, bezahlt wird in Dias.</p></div>${form}</div><div class="schweb" aria-hidden="true">${FLOAT.map(k => h`<i>${pic({ icon: k })}</i>`)}</div></div>`.s;
+  app.innerHTML = h`<div class="gate">${demo && DEMO}<div class="gate-in"><div><img class="gate-logo" src="logo.svg" alt=""><h1>${S.info?.shop_name || 'Duso Express'}</h1><p class="gate-text">Der Shop für unseren Create-Server. Alle Blöcke, alle Maschinen, bezahlt wird in Dias.</p></div>${form}</div><div class="schweb" aria-hidden="true">${FLOAT.map(k => h`<i>${pic({ icon: k })}</i>`)}</div></div>`.s;
   hydrate(app); app.querySelector('.ticket [autofocus]')?.focus();
 }
 const DEMO = h`<p class="hinweis demo">Demo-Modus: Alles bleibt nur in diesem Browser. Damit deine Freunde mitmachen können, trag Supabase in config.js ein (siehe README).</p>`;
@@ -104,12 +104,10 @@ async function importCatalog(say) {
   await sync(); return n;
 }
 
-/* ---------- Musik-Knöpfe, Dia-Regen, Hintergrund ---------- */
-const REGLER = [['musik', 'Musik'], ['toene', 'Töne']];
+/* ---------- Menü, Dia-Regen, Hintergrund ---------- */
 function menu() {
-  openDlg(h`<div class="dlg">${top(S.st ? S.st.me.name : 'Musik und Töne')}
-    ${REGLER.map(([k, t]) => h`<label class="f regler"><span>${t}<output id="v-${k}">${ton.vol(k) ? ton.vol(k) + ' %' : 'Aus'}</output></span><input type="range" min="0" max="100" step="5" value="${ton.vol(k)}" data-vol="${k}"></label>`)}
-    ${S.st && h`<button class="btn rot" data-act="logout">Ausloggen</button>`}</div>`);
+  openDlg(h`<div class="dlg">${top(S.st.me.name)}
+    <button class="btn rot" data-act="logout">Ausloggen</button></div>`);
 }
 function regen() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -390,8 +388,8 @@ function mark(e) { const t = e.closest('.item'); if (t && !t.contains(document.a
 async function run(el, f) { const b = el?.closest('button') || el?.querySelector?.('button.btn:not([type=button])'); if (b?.disabled) return; if (b) b.disabled = true; try { await f(); } catch (e) { const o = el?.querySelector?.('.err'); if (e.message !== 'SESSION' && o) o.textContent = e.message; else fail(e); } finally { if (b) b.disabled = false; } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) run(b, () => A[b.dataset.act](b.dataset)); else if (e.target === dlg) dlg.close(); });
 document.addEventListener('submit', e => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); const o = f.querySelector('.err'); if (o) o.textContent = ''; run(f, () => F[f.dataset.form](Object.fromEntries(new FormData(f)), f.dataset, f)); });
-document.addEventListener('change', e => { if (e.target.dataset.vol === 'toene') ton.play('pop'); const k = e.target.dataset.ch; if (k) run(null, () => C[k](e.target)); });
-let qT; document.addEventListener('input', e => { const v = e.target.dataset.vol; if (v) { ton.setVol(v, +e.target.value); $('#v-' + v).textContent = +e.target.value ? e.target.value + ' %' : 'Aus'; return; } if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); });
+document.addEventListener('change', e => { const k = e.target.dataset.ch; if (k) run(null, () => C[k](e.target)); });
+let qT; document.addEventListener('input', e => { if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && ['price', 'menge'].includes(e.target.dataset?.ch)) e.target.blur(); });
 
 /* ---------- Los ---------- */
