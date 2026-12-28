@@ -211,3 +211,4 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 .wieviel button[aria-pressed=true] { background: var(--brass); border-color: var(--brass); color: #1f1503; } .wieviel button:disabled { opacity: .4; cursor: not-allowed; }
 .stell input { appearance: textfield; -moz-appearance: textfield; } .stell input::-webkit-inner-spin-button { appearance: none; margin: 0; }
 @media (max-width: 520px) { .vz { flex-wrap: wrap; } .vz .stufen { flex-wrap: wrap; } }
+.wartet { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-top: .4rem; }

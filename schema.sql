@@ -445,7 +445,8 @@ begin
   if m.role = 'chef' then
     r := r || jsonb_build_object(
       'members', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'role', role, 'active', active,
-          'owner', is_owner, 'can_price', can_price, 'has_pass', pass is not null, 'pass', case when not is_owner then pass_text end, 'last_seen', date_trunc('hour', last_seen), 'is_me', id = m.id)
+          'owner', is_owner, 'can_price', can_price, 'has_pass', pass is not null, 'pass', case when not is_owner then pass_text end, 'last_seen', date_trunc('hour', last_seen), 'is_me', id = m.id,
+          'wartet', (select count(*) >= 10 from login_fails l where l.name = lower(members.name) and l.at > now() - interval '10 minutes'))
           order by not is_owner, role <> 'chef', role <> 'team', lower(name)) from members),
       'requests', coalesce((select jsonb_agg(to_jsonb(q) order by q.id) from requests q), '[]'),
       'stats', stats());
@@ -711,8 +712,17 @@ begin
     update members set name = n, role = p_role, active = p_active, pass = h,
       pass_text = case when is_owner then null else coalesce(p_pass, pass_text) end,
       can_price = p_role = 'team' and coalesce(p_can_price, false) where id = p_id;
+    if p_pass is not null then delete from login_fails where name = lower(n); end if;
     if p_id <> m.id and (not p_active or p_pass is not null) then delete from sessions where member_id = p_id; end if;
   end if;
+end $$;
+
+-- Login-Sperre nach zu vielen falschen Versuchen sofort aufheben
+create or replace function public.duso_unlock(p_token text, p_id bigint) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+begin
+  perform me(p_token, array['chef']);
+  delete from login_fails where name = (select lower(m.name) from members m where m.id = p_id);
 end $$;
 
 create or replace function public.duso_member_delete(p_token text, p_id bigint) returns void

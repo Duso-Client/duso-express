@@ -22,7 +22,7 @@ document.addEventListener('error', e => { const i = e.target; if (i.dataset?.kop
 const pic = i => { const k = i?.icon || '', u = k && cached(k); return u ? h`<img alt="" src="${u}">` : k && !direct(k) ? h`<img alt="" data-icon="${k}">` : h`<img alt="" class="fehlt">`; };
 
 /* ---------- Zustand ---------- */
-const S = { token: ls.get('token'), info: null, st: null, items: new Map(), rev: 0, view: 'shop', order: null, cat: '', q: '', only: '', sort: '', shown: 0, cart: new Map((ls.get('cart') || []).map(([k, q]) => [String(k), q])), boardFilter: 'offen' };
+const S = { token: ls.get('token'), info: null, st: null, items: new Map(), rev: 0, view: 'shop', order: null, cat: '', q: '', only: '', sort: '', shown: 0, cart: new Map((ls.get('cart') || []).map(([k, q]) => [String(k), q])), boardFilter: 'offen', pw: true };
 const chef = () => S.st?.me.role === 'chef', prices = () => !!S.st?.me.prices, team = () => S.st && S.st.me.role !== 'kunde';
 const call = (fn, a = {}) => rpc('duso_' + fn, { p_token: S.token, ...a });
 
@@ -61,15 +61,16 @@ function gate(mode = S.info?.setup ? 'setup' : 'login', msg = '') {
       <label class="f">Nachricht (wenn du willst)<input name="note" maxlength="200" autofocus></label>
       <p class="err" role="alert"></p><button class="btn">Anfrage schicken</button><button type="button" class="link" data-act="gate" data-m="login">Zurück</button></form>`
     : mode === 'pass' ? h`<form class="ticket" data-form="login2"><div class="row">${kopf(S.gate.name)}<h2>Hi ${S.gate.name}!</h2></div><p class="sm soft">Jetzt noch dein eigenes Passwort. Das hat dir Duso_gamer gegeben.</p><input type="hidden" name="name" value="${S.gate.name}" autocomplete="username">
-      <label class="f">Dein eigenes Passwort<input name="pass" type="password" required autofocus autocomplete="current-password"><small>Musst du nur einmal eingeben, danach bleibst du eingeloggt.</small></label>
+      <label class="f">Dein eigenes Passwort<input name="pass" type="password" required autofocus autocomplete="current-password"><small>Musst du nur einmal eingeben, danach bleibst du eingeloggt.</small></label>${ZEIG}
       <p class="err" role="alert"></p><button class="btn">Einloggen</button><button type="button" class="link" data-act="gate" data-m="login">Zurück</button></form>`
     : h`<form class="ticket" data-form="login"><h2>Einsteigen</h2>${msg && h`<p class="ok">${msg}</p>`}
       <label class="f">Minecraft-Username<input name="name" required maxlength="20" value="${name}" autocomplete="username"></label>
-      <label class="f">Shop-Passwort<input name="general" type="password" required autocomplete="off"></label>
+      <label class="f">Shop-Passwort<input name="general" type="password" required autocomplete="off"></label>${ZEIG}
       <p class="err" role="alert"></p><button class="btn">Weiter</button></form>`;
   app.innerHTML = h`<div class="gate">${demo && DEMO}<div class="gate-in"><div><img class="gate-logo" src="logo.svg" alt=""><h1>${S.info?.shop_name || 'Duso Express'}</h1><p class="gate-text">Der Shop für unseren Create-Server. Alle Blöcke, alle Maschinen, bezahlt wird in Dias.</p></div>${form}</div><div class="schweb" aria-hidden="true">${FLOAT.map(k => h`<i>${pic({ icon: k })}</i>`)}</div></div>`.s;
   hydrate(app); app.querySelector('.ticket [autofocus]')?.focus();
 }
+const ZEIG = h`<label class="c sm"><input type="checkbox" data-ch="zeig"> Passwort beim Eintippen anzeigen</label>`;
 const DEMO = h`<p class="hinweis demo">Demo-Modus: Alles bleibt nur in diesem Browser. Damit deine Freunde mitmachen können, trag Supabase in config.js ein (siehe README).</p>`;
 
 /* ---------- Laden ---------- */
@@ -355,7 +356,7 @@ function peopleView() {
   return h`<section class="panel offenzu ${e.is_open ? '' : 'zu'}"><div><h2>Der Shop ist ${e.is_open ? 'offen' : 'geschlossen'}</h2><p class="soft">${e.is_open ? 'Alle auf der Liste können bestellen.' : 'Gucken geht, bestellen nicht.'}</p></div><button class="btn ${e.is_open ? 'rot' : ''}" data-act="offen">${e.is_open ? 'Shop schließen' : 'Shop öffnen'}</button></section>
   <div class="cols"><div class="stack">${s.requests.length > 0 && h`<section class="panel"><h2>Wollen rein</h2>${s.requests.map(r => h`<div class="row">${kopf(r.name)}<div><b>${r.name}</b>${r.note && h`<div class="soft sm">${r.note}</div>`}</div><span class="row push"><button class="btn" data-act="req" data-y="1" data-id="${r.id}">Reinlassen</button><button class="btn leer" data-act="req" data-id="${r.id}">Nein</button></span></div>`)}</section>`}
     <section class="panel"><div class="row"><h2>Wer reindarf</h2><button class="btn leer push" data-act="pwzeigen">${S.pw ? 'Passwörter verstecken' : 'Passwörter zeigen'}</button></div>${s.members.map(m => h`<div class="person ${m.active ? '' : 'aus'}">${kopf(m.name)}<div><b>${m.name}</b> ${m.owner ? h`<span class="owner">Owner</span>` : m.role === 'team' ? h`<span class="owner team">Team</span>` : ''}${!m.active && h` <span class="pct">Gesperrt</span>`}
-      <div class="soft sm">${m.owner ? 'Darf alles' : m.role === 'team' ? 'Bestellungen und Chat' + (m.can_price ? ', Preise und Items' : '') : 'Shop und eigene Bestellungen'}, ${m.last_seen ? 'zuletzt da am ' + new Date(m.last_seen).toLocaleDateString('de-DE') : 'war noch nie da'}</div>${!m.owner && (m.has_pass ? S.pw && h`<div class="pw">Passwort: <b>${m.pass || 'neu vergeben unter Ändern'}</b></div>` : h`<div class="err sm">Braucht noch ein Passwort. Klick auf Ändern.</div>`)}</div>
+      <div class="soft sm">${m.owner ? 'Darf alles' : m.role === 'team' ? 'Bestellungen und Chat' + (m.can_price ? ', Preise und Items' : '') : 'Shop und eigene Bestellungen'}, ${m.last_seen ? 'zuletzt da am ' + new Date(m.last_seen).toLocaleDateString('de-DE') : 'war noch nie da'}</div>${!m.owner && (m.has_pass ? S.pw && h`<div class="pw">Passwort: <b>${m.pass || 'neu vergeben unter Ändern'}</b></div>` : h`<div class="err sm">Braucht noch ein Passwort. Klick auf Ändern.</div>`)}${m.wartet && h`<div class="wartet"><span class="err sm">Hat sich zu oft vertippt und muss 10 Minuten warten.</span><button class="btn" data-act="frei" data-id="${m.id}">Sofort freigeben</button></div>`}</div>
       <span class="row push"><button class="btn leer" data-act="member" data-id="${m.id}">Ändern</button>${!m.owner && h`<button class="btn leer" data-act="sperr" data-id="${m.id}">${m.active ? 'Sperren' : 'Entsperren'}</button><button class="btn rot" data-act="del-member" data-id="${m.id}">Kicken</button>`}</span></div>`)}</section></div>
     <div class="stack"><form class="panel" data-form="new-member"><h2>Jemanden hinzufügen</h2><label class="f">Minecraft-Username<input name="name" id="nm-name" data-keep required maxlength="20" autocomplete="off"></label>${roleSel('kunde', false)}<label class="f">Eigenes Passwort<input name="pass" id="nm-pass" data-keep required minlength="4" maxlength="60" autocomplete="off"><small>Mindestens 4 Zeichen, im Team 8. Damit loggt sich nur diese Person ein.</small></label><p class="err" role="alert"></p><button class="btn">Hinzufügen</button></form>
     <form class="panel" data-form="settings"><h2>Abholen und Liefern</h2><label class="f">Abholort<input name="pickup_place" id="e-ort" data-keep maxlength="120" value="${e.pickup_place}" placeholder="z. B. am Spawn"></label><p class="soft">Lieferung zu Koordinaten kostet immer ${dia(e.delivery_fee)} extra.</p><label class="f">Ansage oben auf der Seite<input name="notice" id="e-ansage" data-keep maxlength="300" value="${e.notice}"></label><p class="err" role="alert"></p><button class="btn">Speichern</button></form></div></div>`;
@@ -397,13 +398,14 @@ const A = {
   status: async d => { const go = async () => { await call('status', { p_order: +d.id, p_status: d.s }); await sync(); }; if (d.s === 'storniert') sure(`Bestellung ${d.id} wirklich stornieren?`, 'Stornieren', go); else await go(); },
   member: d => editMember(S.st.members.find(m => m.id === +d.id)), 'del-member': d => sure(`${S.st.members.find(m => m.id === +d.id).name} wirklich kicken?`, 'Kicken', async () => { await call('member_delete', { p_id: +d.id }); await sync(); }),
   req: async d => { const q = S.st.requests.find(x => x.id === +d.id); if (d.y) return acceptReq(q); await call('request_delete', { p_id: q.id }); await sync(); },
+  frei: async d => { const m = S.st.members.find(x => x.id === +d.id); await call('unlock', { p_id: m.id }); await sync(); toast(`${m.name} kann es jetzt gleich nochmal versuchen.`); },
   pwzeigen: () => { S.pw = !S.pw; paint(); },
   import: async () => { const n = await importCatalog(toast); toast(n ? `${num(n)} Items dazugekommen.` : 'Alles schon da.'); paint(); },
 };
 const F = {
   setup: async f => { if (f.pass.trim().toLowerCase() === 'duso express') throw new Error('Nimm ein anderes Passwort. Dieses kennen alle deine Freunde.'); const r = await rpc('duso_setup', { p_pass: f.pass }); S.info = await rpc('duso_info'); await login(r.token, f.name); },
-  login: async f => { const r = await rpc('duso_login', { p_name: f.name, p_general: f.general, p_pass: null }); if (r.error) throw new Error(r.error); S.gate = { name: f.name.trim(), general: f.general }; ls.set('name', S.gate.name); gate(r.step === 'anfrage' ? 'request' : 'pass'); },
-  login2: async f => { const g = S.gate, r = await rpc('duso_login', { p_name: g.name, p_general: g.general, p_pass: f.pass }); if (r.error) throw new Error(r.error); S.gate = null; await login(r.token, g.name); },
+  login: async f => { f.general = f.general.trim(); if (f.general.toLowerCase() === 'duso express') f.general = 'Duso Express'; const r = await rpc('duso_login', { p_name: f.name, p_general: f.general, p_pass: null }); if (r.error) throw new Error(r.error); S.gate = { name: f.name.trim(), general: f.general }; ls.set('name', S.gate.name); gate(r.step === 'anfrage' ? 'request' : 'pass'); },
+  login2: async f => { const g = S.gate, r = await rpc('duso_login', { p_name: g.name, p_general: g.general, p_pass: f.pass.trim() }); if (r.error) throw new Error(r.error); S.gate = null; await login(r.token, g.name); },
   request: async f => { await rpc('duso_request', { p_name: S.gate.name, p_note: f.note, p_general: S.gate.general }); S.gate = null; gate('login', 'Anfrage ist raus! Dein eigenes Passwort bekommst du von Duso_gamer.'); },
   enchants: async f => { await call('enchants', { p_prices: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +v])) }); dlg.close(); await sync(); toast('Gespeichert.'); },
   add: async (f, d) => { menge(ckey(+d.id, wahl), +f.qty); dlg.close(); tile(+d.id); },
@@ -435,6 +437,7 @@ const C = {
   menge: e => { const id = +e.dataset.id; try { menge(id, +e.value); } finally { e.value = S.cart.get(String(id)) || ''; e.closest('.item').classList.toggle('drin', drin(id)); } },
   cat: e => A.cat({ c: e.value }), only: e => { S.only = e.value; order = null; fillGrid(true); }, sort: e => { S.sort = e.value; order = null; fillGrid(true); }, bf: e => { S.boardFilter = e.value; paint(); },
   price: async e => { if (e.value === '' || !e.checkValidity()) throw new Error('Gib einen Preis ab 0 Dias ein.'); await patch([+e.dataset.id], { price: +e.value }); mark(e); }, vis: async e => patch([+e.dataset.id], { visible: e.checked }),
+  zeig: e => { for (const i of e.form.querySelectorAll('[name=general], [name=pass]')) i.type = e.checked ? 'text' : 'password'; },
   sum: sumUp, dv: coSum, tip: coSum, cq: e => { const id = e.dataset.k, q = Math.min(+e.max, Math.floor(+e.value || 0)); if (q > 0) S.cart.set(id, q); else S.cart.delete(id); cart(); if (!S.cart.size) return dlg.close(); coNeu(); },
   icon: e => { editIcon = e.value.trim(); dlg.querySelector('.err').textContent = ''; preview(editIcon); }, file: async e => { if (!e.files[0]) return; editIcon = await shrink(e.files[0]).catch(() => { throw new Error('Das Bild lässt sich nicht öffnen.'); }); preview(editIcon); },
 };
