@@ -97,6 +97,17 @@ async function loadItems() {
 }
 const cacheKey = () => `items:${demo ? 'demo' : 'live'}:${S.st.me.role}:${S.st.me.name}`;
 function poll() { clearTimeout(pollT); pollT = setTimeout(async () => { try { if (S.token) await sync(); } catch (e) { if (e.message === 'SESSION') return fail(e); console.warn(e.message); } if (S.token) poll(); }, document.hidden ? 40000 : 6000); }
+// Gibt es online eine neue Version, lädt sich die Seite von allein neu. Nicht, solange jemand etwas eintippt oder ein Fenster offen ist.
+async function update() {
+  try {
+    const { v } = await fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()), da = document.documentElement.dataset.v;
+    if (!v || !da || v === da || document.hidden || dlg.open || [...app.querySelectorAll('input:not([type=search]),textarea')].some(e => e === document.activeElement || e.id && e.value !== e.defaultValue)) return;
+    if (Date.now() - (sessionStorage.getItem('duso.update') || 0) < 60000) return; // nie in einer Schleife neu laden
+    sessionStorage.setItem('duso.update', Date.now());
+    await fetch(location.pathname, { cache: 'reload' }); location.reload();
+  } catch { /* offline: beim nächsten Mal */ }
+}
+setInterval(update, 60000); document.addEventListener('visibilitychange', update); setTimeout(update, 1500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.st) sync().catch(fail).finally(poll); });
 async function enter() {
   S.st = await call('state');
