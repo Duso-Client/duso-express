@@ -340,7 +340,9 @@ begin
   if m.pass is null then
     return jsonb_build_object('error', 'Du hast noch kein eigenes Passwort. Frag Duso_gamer.');
   end if;
-  if octet_length(coalesce(p_pass, '')) > 72 or crypt(coalesce(p_pass, ''), m.pass) <> m.pass then
+  -- Groß und klein ist egal, außer beim Owner. Verglichen wird mit dem Passwort, das der Owner unter "Leute" sieht.
+  if octet_length(coalesce(p_pass, '')) > 72 or not (crypt(coalesce(p_pass, ''), m.pass) = m.pass
+      or (not m.is_owner and m.pass_text is not null and lower(btrim(coalesce(p_pass, ''))) = lower(m.pass_text))) then
     if n = 'duso_gamer' then insert into login_fails (name) values (n); end if;
     return jsonb_build_object('error', 'Das Passwort stimmt nicht.');
   end if;

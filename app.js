@@ -62,7 +62,7 @@ function gate(mode = S.info?.setup ? 'setup' : 'login', msg = '') {
       <p class="err" role="alert"></p><button class="btn">Anfrage schicken</button><button type="button" class="link" data-act="gate" data-m="login">Zurück</button></form>`
     : h`<form class="ticket" data-form="login"><h2>Einsteigen</h2>${msg && h`<p class="ok">${msg}</p>`}
       <label class="f">Minecraft-Username<input name="name" required maxlength="20" value="${name}" autocomplete="username"></label>
-      <label class="f">Dein Passwort<input name="pass" type="password" required autocomplete="current-password"><small>Das hast du von Duso_gamer. Du musst es nur einmal eingeben.</small></label>${ZEIG}
+      <label class="f">Dein Passwort<input name="pass" type="password" required autocomplete="current-password"><small>Das hast du von Duso_gamer. Groß und klein ist egal.</small></label>${ZEIG}
       <p class="err" role="alert"></p><button class="btn">Einloggen</button></form>`;
   app.innerHTML = h`<div class="gate">${demo && DEMO}<div class="gate-in"><div><img class="gate-logo" src="logo.svg" alt=""><h1>${S.info?.shop_name || 'Duso Express'}</h1><p class="gate-text">Der Shop für unseren Create-Server. Alle Blöcke, alle Maschinen, bezahlt wird in Dias.</p></div>${form}</div><div class="schweb" aria-hidden="true">${FLOAT.map(k => h`<i>${pic({ icon: k })}</i>`)}</div></div>`.s;
   hydrate(app); app.querySelector('.ticket [autofocus]')?.focus();
@@ -364,7 +364,7 @@ function acceptReq(q) {
 }
 function editMember(m) {
   openDlg(h`<form class="dlg" data-form="member" data-id="${m.id}">${top(m.name)}${m.owner ? h`<input type="hidden" name="name" value="${m.name}"><input type="hidden" name="role" value="chef">` : h`<label class="f">Username<input name="name" required maxlength="20" value="${m.name}" autocomplete="off"></label>${roleSel(m.role, m.can_price)}`}
-    <label class="f">Neues Passwort<input name="pass" autocomplete="off" placeholder="leer lassen: bleibt wie es ist"></label><p class="err" role="alert"></p><div class="row"><button class="btn">Speichern</button></div></form>`);
+    <label class="f">${m.owner ? 'Neues Passwort' : 'Passwort'}<input name="pass" autocomplete="off" maxlength="60" value="${m.pass || ''}" placeholder="${m.owner ? 'leer lassen: bleibt wie es ist' : 'Passwort vergeben'}">${!m.owner && h`<small>Das ist das aktuelle Passwort. Groß und klein ist beim Einloggen egal.</small>`}</label><p class="err" role="alert"></p><div class="row"><button class="btn">Speichern</button></div></form>`);
 }
 
 /* ---------- Klicks ---------- */
@@ -421,7 +421,7 @@ const F = {
   msg: async (f, d, el) => { await call('message', { p_order: +d.id, p_body: f.t }); el.reset(); await sync(); $('.chat').scrollTop = 1e9; },
   accept: async (f, d) => { await call('member_save', { p_id: null, p_name: d.name, p_role: 'kunde', p_active: true, p_pass: f.pass, p_can_price: false }); dlg.close(); await sync(); toast(`${d.name} darf jetzt rein.`); },
   'new-member': async (f, d, el) => { await call('member_save', { p_id: null, p_name: f.name, p_role: f.role, p_active: true, p_pass: f.pass || null, p_can_price: !!f.can_price }); el.reset(); await sync(); toast(`${f.name} darf jetzt rein.`); },
-  member: async (f, d, el) => { await call('member_save', { p_id: +d.id, p_name: f.name, p_role: f.role, p_active: S.st.members.find(m => m.id === +d.id).active, p_pass: f.pass || null, p_can_price: !!f.can_price }); dlg.close(); await sync(); toast('Gespeichert.'); },
+  member: async (f, d, el) => { const alt = S.st.members.find(m => m.id === +d.id); if (f.pass === alt.pass) f.pass = ''; await call('member_save', { p_id: +d.id, p_name: f.name, p_role: f.role, p_active: S.st.members.find(m => m.id === +d.id).active, p_pass: f.pass || null, p_can_price: !!f.can_price }); dlg.close(); await sync(); toast('Gespeichert.'); },
   settings: async f => { await call('settings', { p_set: { notice: f.notice, pickup_place: f.pickup_place, is_open: S.st.settings.is_open } }); await sync(); toast('Gespeichert.'); },
 };
 async function login(token, name) { S.token = token; ls.set('token', token); ls.set('name', name.trim()); await enter(); }
