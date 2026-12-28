@@ -270,7 +270,8 @@ function menge(k, q) {
   if (q) { S.cart.set(k, q); ton.play('pop'); } else S.cart.delete(k);
   cart();
 }
-const coLines = () => h`<table class="lines">${lines().map(([i, q, k, e]) => h`<tr><td><div class="slot ${e ? 'glanz' : ''}">${pic(i)}</div></td><td>${i.name}${e && h`<div class="sm vz-text">${eText(e)}</div>`}<div class="soft sm">${dia(cost(i, 1, e))} ${per(i)}</div></td><td><input class="qty" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" value="${q}" data-ch="cq" data-k="${k}" aria-label="Menge ${i.name}"></td><td>${dia(cost(i, q, e))}</td><td class="raus"><button type="button" data-act="raus" data-k="${k}" aria-label="${i.name} entfernen" title="Entfernen">×</button></td></tr>`)}</table>`;
+const MUELL = new Raw('<svg viewBox="0 0 16 16" width="22" height="22" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path d="M6 1h4v1h4v2H2V2h4zM3 5h10v10H3zm2 2v6h1V7zm2.5 0v6h1V7zM10 7v6h1V7z" fill-rule="evenodd"/></svg>');
+const coLines = () => h`<table class="lines">${lines().map(([i, q, k, e]) => S.weg === k ? h`<tr class="frage"><td><div class="slot">${pic(i)}</div></td><td colspan="4"><div class="row"><b>${i.name} löschen?</b><span class="row push"><button type="button" class="btn rot" data-act="raus" data-k="${k}">Ja</button><button type="button" class="btn leer" data-act="weg" data-k="">Nein</button></span></div></td></tr>` : h`<tr><td><div class="slot ${e ? 'glanz' : ''}">${pic(i)}</div></td><td>${i.name}${e && h`<div class="sm vz-text">${eText(e)}</div>`}<div class="soft sm">${dia(cost(i, 1, e))} ${per(i)}</div></td><td><input class="qty" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" value="${q}" data-ch="cq" data-k="${k}" aria-label="Menge ${i.name}"></td><td>${dia(cost(i, q, e))}</td><td class="raus"><button type="button" data-act="weg" data-k="${k}" aria-label="${i.name} löschen" title="Löschen">${MUELL}</button></td></tr>`)}</table>${S.weg === '*' ? h`<div class="row frage alles"><b>Wirklich alles löschen?</b><span class="row push"><button type="button" class="btn rot" data-act="raus" data-k="*">Ja</button><button type="button" class="btn leer" data-act="weg" data-k="">Nein</button></span></div>` : h`<button type="button" class="muell" data-act="weg" data-k="*">${MUELL}Alles löschen</button>`}`;
 // "Das könnte dir auch gefallen": erst was dazu passt, dann Ähnliches aus der gleichen Kategorie
 const DAZU = [[/elytra/, ['minecraft:firework_rocket', 'minecraft:shulker_box', 'minecraft:totem_of_undying']], [/(^|:)(bow|crossbow)$/, ['minecraft:arrow', 'minecraft:shield']], [/_(sword|axe|helmet|chestplate|leggings|boots)$|mace|trident/, ['minecraft:shield', 'minecraft:totem_of_undying', 'minecraft:golden_apple', 'minecraft:enchanted_book']], [/_pickaxe$|_shovel$/, ['minecraft:torch', 'minecraft:shulker_box', 'sophisticatedbackpacks:backpack']], [/^create/, ['create:wrench', 'create:goggles', 'create:cogwheel', 'create:shaft', 'create:andesite_alloy']], [/^sophisticated/, ['sophisticatedbackpacks:magnet_upgrade', 'sophisticatedbackpacks:stack_upgrade_tier_1']], [/^farmersdelight/, ['farmersdelight:cooking_pot', 'farmersdelight:hamburger', 'minecraft:golden_carrot']], [/end_crystal|dragon|chorus/, ['minecraft:ender_pearl', 'minecraft:elytra', 'minecraft:shulker_box']], [/beacon|netherite/, ['minecraft:iron_block', 'minecraft:netherite_upgrade_smithing_template', 'minecraft:golden_apple']], [/./, ['minecraft:shulker_box', 'minecraft:firework_rocket', 'minecraft:golden_carrot', 'create:wrench']]];
 // Was jemand oft kauft, bestimmt die Vorschläge. Gezeigt wird nur, was die Person noch nicht gekauft hat.
@@ -296,6 +297,7 @@ function obenTipps() { const e = $('#oben'); if (!e) return; e.innerHTML = S.cat
 function coNeu() { $('#co-lines').innerHTML = coLines().s; $('#co-tipps').innerHTML = h`${tippHtml()}`.s; hydrate(dlg); coSum(); }
 function checkout() {
   if (!S.cart.size) return dlg.close();
+  S.weg = '';
   const s = S.st.settings;
   openDlg(h`<form class="dlg" data-form="order">${top('Deine Bestellung')}<div id="co-lines">${coLines()}</div><div id="co-tipps">${tippHtml()}</div>
     <fieldset><legend>Wie willst du es haben?</legend><div class="wahl">
@@ -424,7 +426,8 @@ const A = {
   cat: d => { S.cat = d.c; order = null; counts(); const s = $('.cats-m'); if (s) s.value = S.cat; fillGrid(true); scrollTo(0, 0); },
   show: d => showItem(S.items.get(+d.id)),
   setz: d => setQty(+d.n),
-  raus: d => { S.cart.delete(d.k); cart(); tile(teile(d.k).id); if (S.cart.size) coNeu(); else dlg.close(); },
+  weg: d => { S.weg = d.k; coNeu(); dlg.querySelector('.frage .rot')?.focus(); },
+  raus: d => { const ks = d.k === '*' ? [...S.cart.keys()] : [d.k]; S.weg = ''; for (const k of ks) S.cart.delete(k); cart(); for (const k of ks) tile(teile(k).id); if (S.cart.size) coNeu(); else { dlg.close(); toast('Dein Warenkorb ist leer.'); } },
   code: d => { const c = dlg.querySelector('[name=code]'); c.value = c.value === d.code ? '' : d.code; coSum(); },
   'del-code': d => sure(`Rabattcode ${d.code} löschen?`, 'Löschen', async () => { await call('coupon_delete', { p_code: d.code }); await sync(); }),
   tip: d => { dlg.querySelector('[name=tip]').value = +d.n || ''; coSum(); },
