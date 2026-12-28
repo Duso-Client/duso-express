@@ -171,7 +171,7 @@ alter table shop.orders add constraint orders_status_check check (status in ('ne
 alter table shop.orders add column if not exists day_no int;
 update shop.orders o set day_no = x.n from (select id, row_number() over (partition by (created_at at time zone 'Europe/Berlin')::date order by id) n from shop.orders) x
   where x.id = o.id and o.day_no is null;
-alter table shop.settings add column if not exists max_open int not null default 10 check (max_open between 10 and 100);  -- offene Bestellungen pro Person
+alter table shop.settings drop column if exists max_open;  -- die Grenzen stehen jetzt fest in duso_order
 alter table shop.settings add column if not exists stats_since timestamptz;  -- ab wann die Einnahmen zählen (Knopf "Zurücksetzen")
 -- Lieferung zu Koordinaten kostet fest 5 Dias
 alter table shop.settings alter column delivery_fee set default 5;
@@ -476,7 +476,7 @@ begin
   end if;
   select jsonb_build_object(
     'me', jsonb_build_object('name', m.name, 'role', m.role, 'prices', prices(m)),
-    'settings', to_jsonb(s) - 'id' - 'stats_since',
+    'settings', to_jsonb(s) - 'id' - 'stats_since' - 'notice',
     'orders', coalesce((select jsonb_agg(
         to_jsonb(o) - 'member_id' - 'customer_seen' - 'shop_seen' || jsonb_build_object(
           'unread', exists (select 1 from messages x where x.order_id = o.id and x.side <> side(m)
@@ -517,8 +517,14 @@ begin
   if jsonb_typeof(p_cart) is distinct from 'array' or jsonb_array_length(p_cart) not between 1 and 60 then
     raise exception 'Dein Warenkorb ist leer oder zu voll.';
   end if;
-  if m.role = 'kunde' and (select count(*) from orders where member_id = m.id and status not in ('geliefert','storniert')) >= s.max_open then
-    raise exception 'Du hast schon % offene Bestellungen. Warte, bis welche fertig sind.', s.max_open;
+  -- Höchstens 10 offene Bestellungen pro Person und 15 im ganzen Shop. Die Sperre verhindert, dass zwei
+  -- Leute gleichzeitig darüber kommen oder dieselbe Tagesnummer kriegen.
+  perform pg_advisory_xact_lock(20261228);
+  if (select count(*) from orders where status not in ('geliefert','storniert')) >= 15 then
+    raise exception 'Gerade sind schon 15 Bestellungen offen. Versuch es später nochmal.';
+  end if;
+  if (select count(*) from orders where member_id = m.id and status not in ('geliefert','storniert')) >= 10 then
+    raise exception 'Du hast schon 10 offene Bestellungen. Warte, bis welche fertig sind.';
   end if;
   for c in select (x->>'id')::bigint id, coalesce(nullif(x->'ench', 'null'), '{}') en, sum((x->>'qty')::int) qty, bool_and((x->>'qty')::int > 0) pos
              from jsonb_array_elements(p_cart) x group by 1, 2 order by 1, 2 loop
@@ -555,7 +561,6 @@ begin
     if k.used_at is not null then raise exception 'Dieser Rabattcode ist schon eingelöst.'; end if;
     rab := greatest(0, least(total - 1, (total * k.pct + 99) / 100));  -- aufgerundet, mindestens 1 Dia bleibt
   end if;
-  perform pg_advisory_xact_lock(20261228);  -- damit nie zwei Bestellungen dieselbe Tagesnummer bekommen
   insert into orders (day_no, member_id, customer, lines, list_price, discount, coupon, fee, price, offer, offer_by, delivery, coords, wish_time, tip)
   values ((select coalesce(max(day_no), 0) + 1 from orders where (created_at at time zone 'Europe/Berlin')::date = (now() at time zone 'Europe/Berlin')::date),
           m.id, m.name, ls, total, rab, coalesce(k.code, ''), f, total - rab + f, p_offer, case when p_offer is not null then 'kunde' end,
@@ -796,10 +801,8 @@ create or replace function public.duso_settings(p_token text, p_set jsonb) retur
 language plpgsql security definer set search_path = shop, extensions, public as $$
 begin
   perform me(p_token, array['chef']);
-  update settings set notice = left(btrim(coalesce(p_set->>'notice', '')), 300),
-    pickup_place = left(btrim(coalesce(p_set->>'pickup_place', '')), 120),
-    is_open = coalesce((p_set->>'is_open')::boolean, true),
-    max_open = greatest(10, least(100, coalesce((p_set->>'max_open')::int, max_open)))
+  update settings set pickup_place = left(btrim(coalesce(p_set->>'pickup_place', '')), 120),
+    is_open = coalesce((p_set->>'is_open')::boolean, true)
     where id = 1;
 end $$;
 

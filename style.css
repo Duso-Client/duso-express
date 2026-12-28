@@ -78,7 +78,7 @@ nav button { background: none; border: 0; color: #cfe8d8; padding: 0 .9rem; font
 nav button:hover { color: #fff; } nav button[aria-current=page] { color: #fff; border-bottom-color: var(--brass); }
 .badge { background: var(--brass); color: #1f1503; font: 600 .95rem/1 Schild; padding: .1rem .4rem; margin-left: .35rem; }
 .wer { margin-left: auto; display: flex; align-items: center; gap: .9rem; white-space: nowrap; } .wer button { color: #d7e3df; }
-.hinweis { padding: .6rem 1.25rem; text-align: center; background: var(--brass); color: #1f1503; font-weight: 600; } .hinweis.zu { background: var(--red); color: #fff; } .hinweis.demo { background: #061f14; color: #cfe8d8; font-weight: 400; font-size: .92rem; }
+.hinweis { padding: .6rem 1.25rem; text-align: center; background: var(--brass); color: #1f1503; font-weight: 600; } .hinweis.zu { background: #061f14; color: var(--soft); font-weight: 400; } .hinweis.demo { background: #061f14; color: #cfe8d8; font-weight: 400; font-size: .92rem; }
 main { max-width: 1400px; margin: auto; padding: 1.5rem 1.25rem 9rem; }
 
 /* Shop */
@@ -234,7 +234,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 
 /* Shop zu: Nacht mit Schild und Laternen */
 .nacht { position: relative; overflow: hidden; display: grid; grid-template-columns: auto auto auto; justify-content: center; align-items: center; gap: .9rem 2.5rem; padding: 2.2rem 1.25rem 1.5rem; color: #e9ecff; text-align: center;
-  background: radial-gradient(circle at 50% 45%, #ffb44733, transparent 38%), conic-gradient(#f4f1d8 0 0) calc(100% - 9%) 22px/44px 44px no-repeat, conic-gradient(#fff 0 0) 6% 30%/4px 4px no-repeat, conic-gradient(#fff 0 0) 15% 68%/3px 3px no-repeat, conic-gradient(#cfd6ff 0 0) 23% 20%/4px 4px no-repeat, conic-gradient(#fff 0 0) 31% 82%/3px 3px no-repeat, conic-gradient(#cfd6ff 0 0) 68% 14%/3px 3px no-repeat, conic-gradient(#fff 0 0) 77% 62%/4px 4px no-repeat, conic-gradient(#fff 0 0) 84% 34%/3px 3px no-repeat, conic-gradient(#cfd6ff 0 0) 96% 80%/4px 4px no-repeat, linear-gradient(#070a1c, #16224a); border-bottom: 8px solid #0c3321; }
+  background: radial-gradient(circle at 50% 45%, #ffb44733, transparent 38%), conic-gradient(#fff 0 0) 6% 30%/4px 4px no-repeat, conic-gradient(#fff 0 0) 15% 68%/3px 3px no-repeat, conic-gradient(#cfd6ff 0 0) 23% 20%/4px 4px no-repeat, conic-gradient(#fff 0 0) 31% 82%/3px 3px no-repeat, conic-gradient(#cfd6ff 0 0) 68% 14%/3px 3px no-repeat, conic-gradient(#fff 0 0) 77% 62%/4px 4px no-repeat, conic-gradient(#fff 0 0) 84% 34%/3px 3px no-repeat, conic-gradient(#cfd6ff 0 0) 96% 80%/4px 4px no-repeat, linear-gradient(#070a1c, #16224a); border-bottom: 8px solid #0c3321; }
 .schild { position: relative; background: repeating-linear-gradient(#8a6236 0 14px, #7c572f 14px 28px); border: 4px solid #4b3218; padding: .9rem 2rem 1rem; transform-origin: 50% -40px; animation: schwing 4s ease-in-out infinite alternate; } .schild::before, .schild::after { content: ''; position: absolute; bottom: 100%; width: 6px; height: 60px; background: repeating-linear-gradient(#8d93a5 0 6px, #4d5263 6px 10px); } .schild::before { left: 18%; } .schild::after { right: 18%; }
 .schild h2 { font: 600 clamp(1.6rem, 6vw, 2.6rem)/1.1 Pixel; color: #fff3d0; text-shadow: 0 3px 0 #3a2611; } .schild p { color: #ffe9bd; font-weight: 600; margin-top: .3rem; } .lampe { width: 84px; filter: drop-shadow(0 0 18px #ffb447); animation: licht 2.6s ease-in-out infinite alternate; } .lampe img { width: 100%; } .unter { grid-column: 1 / -1; max-width: 34rem; justify-self: center; }
 @keyframes schwing { from { transform: rotate(-1.6deg); } to { transform: rotate(1.6deg); } } @keyframes licht { to { filter: drop-shadow(0 0 30px #ffc969); } }
@@ -242,7 +242,7 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 @media (prefers-reduced-motion: reduce) { .schild, .lampe { animation: none; } }
 .status li { grid-template-columns: minmax(0, 1fr); align-content: start; font-size: .86rem; } .status li b { padding-inline: 2px; } .status li.jetzt b { font-size: 1.12rem; }
 @media (max-width: 560px) { .status li { font-size: .68rem; } .status li b { padding: 0; } .status li.jetzt b { font-size: .84rem; } }
-@media (max-width: 560px) { .status li { font-size: .62rem; } .status li b { white-space: normal; overflow-wrap: normal; hyphens: none; } .nacht { background-size: auto, 26px 26px, 4px 4px, 3px 3px, 4px 4px, 3px 3px, 3px 3px, 4px 4px, 3px 3px, 4px 4px, auto; background-position: 0 0, 96% 12px, 6% 30%, 15% 68%, 23% 20%, 31% 82%, 68% 14%, 77% 62%, 84% 34%, 96% 80%, 0 0; }
+@media (max-width: 560px) { .status li { font-size: .62rem; } .status li b { white-space: normal; overflow-wrap: normal; hyphens: none; }
   .fest { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; } .fest button { padding-inline: .2rem; font-size: 1rem; } #co-lines .lines td { overflow-wrap: anywhere; } #co-lines .qty { width: 52px !important; padding-inline: .2rem; } }
 .raus button { display: grid; place-items: center; width: 38px; height: 38px; color: #9fb0a6; } .raus button:hover, .raus button:focus-visible { background: #d64b3933; color: #ff6a57; }
 .muell { display: inline-flex; align-items: center; gap: .4rem; border: 0; background: none; color: #9fb0a6; font-weight: 600; padding: .5rem .4rem; margin-top: .4rem; } .muell:hover { color: #ff6a57; }
