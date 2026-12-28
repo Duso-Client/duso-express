@@ -209,8 +209,8 @@ function filtered() {
 function tileHtml(i) {
   const out = i.stock === 0, man = S.view === 'manage', im = [...S.cart].reduce((a, [k, q]) => a + (teile(k).id === i.id ? q : 0), 0);
   return h`<article class="item ${!man && drin(i.id) ? 'drin' : ''} ${!i.visible ? 'weg' : ''}" data-id="${i.id}" ${man ? '' : new Raw('data-act="show"')}><button class="slot" data-act="${man ? 'edit' : 'show'}" data-id="${i.id}" aria-label="${i.name} ansehen">${pic(i)}</button>
-    <div class="name">${i.name}<small>${per(i)}${i.stock != null ? out ? ', ausverkauft' : `, noch ${num(i.stock)}` : ''}</small>${man && i.changed && h`<small>Geändert: ${when(i.changed)}</small>`}</div>
-    ${man ? h`<div class="pe">${DI}<input type="number" min="0" max="1000000" value="${i.price}" data-ch="price" data-id="${i.id}" aria-label="Preis in Dias für ${i.name}"></div><label class="c sm"><input type="checkbox" data-ch="vis" data-id="${i.id}" ${i.visible ? new Raw('checked') : ''}> Im Shop zeigen</label>`
+    <div class="name">${i.name}<small>${per(i)}${!man && i.stock != null ? out ? ', ausverkauft' : `, noch ${num(i.stock)}` : ''}</small>${man && i.changed && h`<small>Geändert: ${when(i.changed)}</small>`}</div>
+    ${man ? h`<div class="pe">${DI}<input type="number" min="0" max="1000000" value="${i.price}" data-ch="price" data-id="${i.id}" aria-label="Preis in Dias für ${i.name}"></div><label class="lager">Lager<input type="number" inputmode="numeric" min="0" max="1000000" value="${i.stock ?? ''}" placeholder="–" data-ch="stock" data-id="${i.id}" aria-label="Auf Lager: ${i.name}"></label><label class="c sm"><input type="checkbox" data-ch="vis" data-id="${i.id}" ${i.visible ? new Raw('checked') : ''}> Im Shop zeigen</label>`
       : h`<div class="preis"><span>${dia(cost(i, 1))}</span>${im > 0 && h`<span class="im-korb">${num(im)}× im Warenkorb</span>`}</div>`}</article>`;
 }
 function fillGrid(reset) {
@@ -484,6 +484,7 @@ const sumUp = f => { const i = S.items.get(+f.form.dataset.id); for (const b of 
 const C = {
   rolle: e => { e.form.querySelector('[data-nur-team]').hidden = e.value !== 'team'; },
   cat: e => A.cat({ c: e.value }), only: e => { S.only = e.value; order = null; fillGrid(true); }, sort: e => { S.sort = e.value; order = null; fillGrid(true); }, bf: e => { S.boardFilter = e.value; paint(); },
+  stock: async e => { if (!e.checkValidity()) throw new Error('Gib beim Lager eine Zahl ab 0 ein.'); await patch([+e.dataset.id], { stock: e.value === '' ? null : +e.value }); mark(e); toast(e.value === '' ? 'Lager wird nicht mehr gezählt.' : `Lager gespeichert: ${num(+e.value)} Stück.`); },
   price: async e => { if (e.value === '' || !e.checkValidity()) throw new Error('Gib einen Preis ab 0 Dias ein.'); await patch([+e.dataset.id], { price: +e.value }); mark(e); }, vis: async e => patch([+e.dataset.id], { visible: e.checked }),
   zeig: e => { for (const i of e.form.querySelectorAll('[name=pass]')) i.type = e.checked ? 'text' : 'password'; },
   sum: sumUp, dv: coSum, tip: coSum, cq: e => { const id = e.dataset.k, q = Math.min(+e.max, Math.floor(+e.value || 0)); if (q > 0) S.cart.set(id, q); else S.cart.delete(id); cart(); tile(teile(id).id); if (!S.cart.size) return dlg.close(); coNeu(); },

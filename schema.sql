@@ -683,7 +683,7 @@ begin
   return iid;
 end $$;
 
--- Mehrere Items auf einmal ändern. p_patch darf enthalten: price, visible, factor (Prozent vom Preis)
+-- Mehrere Items auf einmal ändern. p_patch darf enthalten: price, visible, factor (Prozent vom Preis), stock (Lager, null = nicht gezählt)
 create or replace function public.duso_items_patch(p_token text, p_ids jsonb, p_patch jsonb) returns int
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare r int; c int; p int := (p_patch->>'price')::int;
@@ -692,8 +692,10 @@ begin
   perform me_prices(p_token);
   if p not between 0 and 1000000 then raise exception 'Der Preis passt nicht.'; end if;
   if f not between 1 and 10000 then raise exception 'Der Wert passt nicht.'; end if;
+  if (p_patch->>'stock')::int not between 0 and 1000000 then raise exception 'Der Lagerstand passt nicht.'; end if;
   r := bump();
   update items set rev = r, visible = coalesce(v, visible),
+    stock = case when p_patch ? 'stock' then (p_patch->>'stock')::int else stock end,
     price = case when p is not null then p
                  when f is not null then least(1000000, greatest(1, round(price::numeric * f / 100)))
                  else price end,

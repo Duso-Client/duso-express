@@ -1,8 +1,8 @@
-// Fahrstuhlmusik und Sounds. Alles wird live im Browser erzeugt, es gibt keine Musikdateien und keine fremden Rechte.
+// Tagsüber Fahrstuhlmusik, nachts Grillen, dazu Sounds. Alles wird live im Browser erzeugt, es gibt keine Musikdateien und keine fremden Rechte.
 const V = { musik: 4, toene: 16 };   // feste Lautstärke, 0 bis 100: beides ganz leise
 const mv = () => V.musik / 100 * 1.1;
 
-let ac, out, mus, timer, next = 0, step = 0;
+let ac, out, mus, gri, timer, dunkel, next = 0, step = 0;
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 
 function start() {
@@ -12,6 +12,7 @@ function start() {
   out = ac.createGain(); out.gain.value = V.toene / 100 * .9; out.connect(comp);
   mus = ac.createGain(); mus.gain.value = 0;
   const warm = ac.createBiquadFilter(); warm.type = 'lowpass'; warm.frequency.value = 2600; mus.connect(warm); warm.connect(comp);
+  gri = ac.createGain(); gri.gain.value = 0; gri.connect(comp);
   // kleiner Hall
   const len = ac.sampleRate * 1.6, ir = ac.createBuffer(2, len, ac.sampleRate);
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
@@ -48,11 +49,28 @@ function sched() {
     next += E; step++;
   }
 }
+// Nacht ist von 20 bis 6 Uhr, nach der Uhr von dem, der gerade im Shop ist
+export const nacht = (h = new Date().getHours()) => h >= 20 || h < 6;
+// Drei Grillen: Tonhöhe, Zirper am Stück, Abstand in Sekunden, Lautstärke, links/rechts
+const GRILLEN = [[4300, 3, 1, .2, -.6], [4750, 4, 1.5, .11, .6], [3900, 2, 2.3, .07, .1]].map(g => ({ g, t: 0 }));
+export function zirpen(c = ac, ziel = gri, bis = c.currentTime + .6) {
+  for (const x of GRILLEN) {
+    const [f, n, pause, v, seite] = x.g; x.t = Math.max(x.t, c.currentTime + .05 + Math.random() * pause * (x.t ? 0 : 1));
+    while (x.t < bis) {
+      const o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner(), l = v * (.7 + Math.random() * .3); o.frequency.value = f * (.99 + Math.random() * .02); p.pan.value = seite; g.gain.value = 0;
+      for (let i = 0; i < n; i++) { const t = x.t + i * .055; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(l, t + .012); g.gain.linearRampToValueAtTime(0, t + .04); }
+      o.connect(g); g.connect(p); p.connect(ziel); o.start(x.t); o.stop(x.t + n * .055 + .02);
+      x.t += pause * (.85 + Math.random() * .3) + (Math.random() < .12 ? 2 + Math.random() * 3 : 0);   // ab und zu ist es ganz still
+    }
+  }
+}
+function tick() { if (nacht() !== dunkel) return music(); dunkel ? zirpen() : sched(); }
 function music() {
   clearInterval(timer); if (!ac) return;
   const go = V.musik > 0 && !document.hidden;
-  mus.gain.cancelScheduledValues(ac.currentTime); mus.gain.setTargetAtTime(go ? mv() : 0, ac.currentTime, go ? .8 : .12);
-  if (go) { next = Math.max(next, ac.currentTime + .1); timer = setInterval(sched, 180); sched(); }
+  mus.gain.cancelScheduledValues(ac.currentTime); dunkel = nacht(); mus.gain.setTargetAtTime(go && !dunkel ? mv() : 0, ac.currentTime, go ? .8 : .12);
+  gri.gain.cancelScheduledValues(ac.currentTime); gri.gain.setTargetAtTime(go && dunkel ? mv() : 0, ac.currentTime, go ? 1.5 : .12);
+  if (go) { next = Math.max(next, ac.currentTime + .1); timer = setInterval(tick, 180); tick(); }
 }
 
 export function play(k) {
@@ -60,7 +78,7 @@ export function play(k) {
   if (k === 'pop') { tone(76, t, .12, .3, { type: 'triangle' }); tone(83, t + .05, .16, .26, { type: 'triangle' }); }
   if (k === 'nachricht') { tone(79, t, .5, .25, { over: .4 }); tone(84, t + .13, .7, .25, { over: .4 }); }
   if (k === 'bestellt') {
-    if (V.musik) { mus.gain.cancelScheduledValues(t); mus.gain.setTargetAtTime(mv() * .15, t, .1); mus.gain.setTargetAtTime(mv(), t + 2.6, 1); }   // Musik kurz leiser
+    if (V.musik && !dunkel) { mus.gain.cancelScheduledValues(t); mus.gain.setTargetAtTime(mv() * .15, t, .1); mus.gain.setTargetAtTime(mv(), t + 2.6, 1); }   // Musik kurz leiser
     tone(88, t, 1.4, .3, { over: .5 }); tone(84, t + .32, 1.6, .3, { over: .5 });                                                          // Fahrstuhl: Ding-Dong
     [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => { tone(n, t + .85 + i * .075, .7, .2, { type: 'triangle' }); tone(n + 12, t + .85 + i * .075, .5, .07, { over: .5 }); });
     for (const n of [48, 60, 67, 72, 76, 83, 88]) tone(n, t + 1.45, 2.4, .13, { type: n < 60 ? 'triangle' : 'sine', over: .3, a: .02 });
