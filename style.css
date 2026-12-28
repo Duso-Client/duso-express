@@ -221,3 +221,4 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 @media (max-width: 520px) { .xyz { grid-template-columns: 1fr 1fr; } .wahl label { padding: .7rem; } #oben .tipps { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 130px; overflow-x: auto; } }
 .wahl em { display: flex; align-items: center; gap: .3rem; }
 #oben, #oben .tipps { min-width: 0; max-width: 100%; } :has(> #oben) { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.preis-neu { color: var(--brass); }
