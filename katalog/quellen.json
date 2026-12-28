@@ -72,7 +72,7 @@
   },
   {
    "mod": "Create Steam 'n' Rails",
-   "url": "https://cdn.modrinth.com/data/L3Jv0QZI/versions/czVeSmZo/railways-0.3.0-beta.2%2Bneoforge-mc1.21.1.jar",
+   "url": "https://cdn.modrinth.com/data/ZzjhlDgM/versions/l00Hjetd/Steam_Rails-1.8.2%2Bneoforge-mc1.21.1.jar",
    "nested": null
   },
   {
@@ -88,6 +88,116 @@
   {
    "mod": "Supplementaries",
    "url": "https://cdn.modrinth.com/data/fFEIiSDQ/versions/kvlMrZR2/supplementaries-1.21.1-4.1.9-neoforge.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Nuclear",
+   "url": "https://cdn.modrinth.com/data/z611fdf7/versions/uTHdAs6t/createnuclear-2.0.2-neoforge.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Connected",
+   "url": "https://cdn.modrinth.com/data/Vg5TIO6d/versions/nu0SRAzo/create_connected-1.3.4-mc1.21.1.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Dragons Plus",
+   "url": "https://cdn.modrinth.com/data/dzb1a5WV/versions/U3tvQkHl/CreateDragonsPlus-1.11.10.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Trading Floor",
+   "url": "https://cdn.modrinth.com/data/WROfLLvn/versions/K3nIvcWT/trading_floor-3.0.16.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Slice & Dice",
+   "url": "https://cdn.modrinth.com/data/GmjmRQ0A/versions/D6mQaFRW/sliceanddice-4.3.4-neoforge.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Parallel Pipes",
+   "url": "https://cdn.modrinth.com/data/5jfUeix5/versions/aYrPugrv/cmparallelpipes-neoforge-2.0.2.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Ore Excavation",
+   "url": "https://cdn.modrinth.com/data/ResbpANg/versions/tivxiPTo/createoreexcavation-1.21-1.6.8.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Diesel Generators",
+   "url": "https://cdn.modrinth.com/data/ZM3tt6p1/versions/yzsE99E2/createdieselgenerators-1.21.1-1.3.16.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Enchantment Industry",
+   "url": "https://cdn.modrinth.com/data/JWGBpFUP/versions/F07KCqN2/create-enchantment-industry-2.5.5.jar",
+   "nested": null
+  },
+  {
+   "mod": "Create Goggles",
+   "url": "https://cdn.modrinth.com/data/L1RT5SJc/versions/Co24W2FL/creategoggles-1.21.1-6.1.1-%5BNEOFORGE%5D.jar",
+   "nested": null
+  },
+  {
+   "mod": "Compressed Water Wheels",
+   "url": "katalog/wasserraeder.zip",
+   "nested": null
+  },
+  {
+   "mod": "Alex's Mobs",
+   "url": "https://cdn.modrinth.com/data/EmNhnNnt/versions/KSgki4uc/alexsmobs-1.22.17.jar",
+   "nested": null
+  },
+  {
+   "mod": "Alex's Caves",
+   "url": "https://cdn.modrinth.com/data/kSsLSjEt/versions/pC1MYhqR/alexscaves-2.0.10.jar",
+   "nested": null
+  },
+  {
+   "mod": "Artifacts",
+   "url": "https://cdn.modrinth.com/data/P0Mu4wcQ/versions/lMfuK0o7/artifacts-neoforge-13.2.5.jar",
+   "nested": null
+  },
+  {
+   "mod": "Supplementaries Squared",
+   "url": "https://cdn.modrinth.com/data/dCCkNFwE/versions/1uYFhgHN/suppsquared-neoforge-1.21-1.2.18.jar",
+   "nested": null
+  },
+  {
+   "mod": "More Curios Slots",
+   "url": "https://cdn.modrinth.com/data/v4mOUzHT/versions/Ho3SSuvg/more_curios_slots-1.5-1211-neoforge.jar",
+   "nested": null
+  },
+  {
+   "mod": "Fruity Delight",
+   "url": "https://cdn.modrinth.com/data/Gab9VY6t/versions/R2NFzUgw/fruitydelight-1.0.0.jar",
+   "nested": null
+  },
+  {
+   "mod": "Farmer's Delight Extended",
+   "url": "https://cdn.modrinth.com/data/CxjQ2P6f/versions/3zUEyjxn/farmersdelight_extended-1.21.1-0.2.2.jar",
+   "nested": null
+  },
+  {
+   "mod": "More Delight",
+   "url": "https://cdn.modrinth.com/data/znHQQtuU/versions/DpW4EgJo/moredelight-26.05.20a-1.21-neoforge.jar",
+   "nested": null
+  },
+  {
+   "mod": "Some Assembly Required",
+   "url": "https://cdn.modrinth.com/data/jZi8ogTA/versions/G8Lz8Txm/someassemblyrequired-5.2.8.jar",
+   "nested": null
+  },
+  {
+   "mod": "Sophisticated Backpacks",
+   "url": "https://cdn.modrinth.com/data/nmoqTijg/versions/k1nytLrS/sophisticatedcore-1.21.1-1.5.55.2561.jar",
+   "nested": null
+  },
+  {
+   "mod": "Gravestone",
+   "url": "https://cdn.modrinth.com/data/RYtXKJPr/versions/rMGJpjaM/gravestone-neoforge-1.21.1-1.0.40.jar",
    "nested": null
   }
  ],
@@ -128,9 +238,6 @@
   "railways": [
    11
   ],
-  "biomesoplenty": [
-   11
-  ],
   "blue_skies": [
    11
   ],
@@ -163,6 +270,72 @@
   ],
   "supplementaries": [
    14
+  ],
+  "createnuclear": [
+   15
+  ],
+  "create_connected": [
+   16
+  ],
+  "create_dragons_plus": [
+   17
+  ],
+  "trading_floor": [
+   18
+  ],
+  "sliceanddice": [
+   19
+  ],
+  "cmparallelpipes": [
+   20
+  ],
+  "createoreexcavation": [
+   21
+  ],
+  "createdieselgenerators": [
+   22
+  ],
+  "create_enchantment_industry": [
+   23
+  ],
+  "creategoggles": [
+   24
+  ],
+  "compressed_water_wheels": [
+   25
+  ],
+  "alexsmobs": [
+   26
+  ],
+  "alexscaves": [
+   27
+  ],
+  "artifacts": [
+   28
+  ],
+  "suppsquared": [
+   29
+  ],
+  "more_curios_slots": [
+   30
+  ],
+  "fruitydelight": [
+   31
+  ],
+  "farmersdelight_extended": [
+   32
+  ],
+  "moredelight": [
+   33
+  ],
+  "someassemblyrequired": [
+   34
+  ],
+  "sophisticatedcore": [
+   35
+  ],
+  "gravestone": [
+   36
   ]
  }
 }
