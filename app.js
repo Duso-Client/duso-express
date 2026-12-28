@@ -172,17 +172,17 @@ function catList() {
 }
 function catsHtml() {
   const c = catList(), b = k => h`<button data-act="cat" data-c="${k}" aria-pressed="${String(S.cat === k)}">${k || 'Alles'}<span>${num(k ? c.m.get(k) : c.all)}</span></button>`;
-  return h`${b('')}${c.mods.length ? h`<h3>Unsere Mods</h3>${c.mods.map(b)}` : ''}<h3>Minecraft</h3>${c.van.map(b)}`;
+  return h`${b('')}<h3>Minecraft</h3>${c.van.map(b)}${c.mods.length ? h`<h3>Unsere Mods</h3>${c.mods.map(b)}` : ''}`;
 }
 function counts() { const e = $('.cats'); if (e) e.innerHTML = catsHtml().s; }
 function shopView() {
   const man = S.view === 'manage', c = catList();
   const opt = (v, t, cur) => h`<option value="${v}" ${v === cur ? new Raw('selected') : ''}>${t}</option>`;
   return h`<div class="shop"><div class="cats" role="group" aria-label="Kategorien">${catsHtml()}</div><section>
-    <div class="tools"><input type="search" id="q" placeholder="Item suchen" aria-label="Item suchen" value="${S.q}">
-      <select class="cats-m" data-ch="cat" aria-label="Kategorie">${opt('', 'Alles', S.cat)}<optgroup label="Unsere Mods">${c.mods.map(k => opt(k, k, S.cat))}</optgroup><optgroup label="Minecraft">${c.van.map(k => opt(k, k, S.cat))}</optgroup></select>
-      ${man && h`<select data-ch="only" aria-label="Filter">${[['', 'Alle Items'], ['shown', 'Im Shop'], ['hidden', 'Nicht im Shop'], ['open', 'Preis noch nicht geprüft']].map(([v, t]) => opt(v, t, S.only))}</select><select data-ch="sort" aria-label="Reihenfolge">${[['', 'Normale Reihenfolge'], ['teuer', 'Teuerste zuerst'], ['billig', 'Günstigste zuerst'], ['neu', 'Zuletzt geändert']].map(([v, t]) => opt(v, t, S.sort))}</select>`}
-      ${man && h`<button class="btn" data-act="edit">Eigenes Item</button><button class="btn alt" data-act="enchants">Verzauberungen</button><button class="btn alt" data-act="import">Fehlende Items nachladen</button>`}</div>
+    <div class="suche"><input type="search" id="q" placeholder="Item suchen" aria-label="Item suchen" value="${S.q}">
+      <select class="cats-m" data-ch="cat" aria-label="Kategorie">${opt('', 'Alles', S.cat)}<optgroup label="Minecraft">${c.van.map(k => opt(k, k, S.cat))}</optgroup><optgroup label="Unsere Mods">${c.mods.map(k => opt(k, k, S.cat))}</optgroup></select></div>
+    ${man && h`<div class="tools"><select data-ch="only" aria-label="Filter">${[['', 'Alle Items'], ['shown', 'Im Shop'], ['hidden', 'Nicht im Shop'], ['open', 'Preis noch nicht geprüft']].map(([v, t]) => opt(v, t, S.only))}</select><select data-ch="sort" aria-label="Reihenfolge">${[['', 'Normale Reihenfolge'], ['teuer', 'Teuerste zuerst'], ['billig', 'Günstigste zuerst'], ['neu', 'Zuletzt geändert']].map(([v, t]) => opt(v, t, S.sort))}</select>`}
+      ${man && h`<button class="btn" data-act="edit">Eigenes Item</button><button class="btn alt" data-act="enchants">Verzauberungen</button><button class="btn alt" data-act="import">Fehlende Items nachladen</button></div>`}
     ${man && h`<form class="bulk" data-form="bulk"><b id="bulk-n"></b><select name="what" style="width:auto" aria-label="Was ändern"><option value="price">Preis setzen auf Dias</option><option value="factor">Preis ändern auf % vom jetzigen</option><option value="show">Einblenden</option><option value="hide">Ausblenden</option></select><input name="val" type="number" min="0" aria-label="Wert"><button class="btn alt">Für alle ändern</button><span class="soft sm">Gilt für alles, was du gerade gefiltert hast. Gelber Strich: Preis noch nicht von dir geprüft.</span></form>`}
     <div class="grid" id="grid"></div><div id="mehr"></div></section></div>`;
 }
@@ -424,7 +424,7 @@ async function run(el, f) { const b = el?.closest('button') || el?.querySelector
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) run(b, () => A[b.dataset.act](b.dataset)); else if (e.target === dlg) dlg.close(); });
 document.addEventListener('submit', e => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); const o = f.querySelector('.err'); if (o) o.textContent = ''; run(f, () => F[f.dataset.form](Object.fromEntries(new FormData(f)), f.dataset, f)); });
 document.addEventListener('change', e => { const k = e.target.dataset.ch; if (k) run(null, () => C[k](e.target)); });
-let qT; document.addEventListener('input', e => { if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); });
+let qT; document.addEventListener('input', e => { if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); scrollTo(0, 0); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && ['price', 'menge'].includes(e.target.dataset?.ch)) e.target.blur(); });
 
 /* ---------- Los ---------- */

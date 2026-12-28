@@ -189,3 +189,8 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 .tipps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; margin-top: .5rem; } .tipps button { border: 0; background: var(--feld); padding: .5rem; display: grid; gap: .3rem; justify-items: center; align-content: start; } .tipps button:hover { background: var(--pine2); } .tipps .slot { width: 60px; } .tipps .tn { font-size: .88rem; line-height: 1.2; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .tipps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .team { font: 600 .8rem Schild; background: var(--brass); color: #1f1503; padding: 0 .35rem; margin-left: .25rem; }
+
+/* Kopf und Suche bleiben beim Scrollen stehen */
+#head { display: contents; }
+.suche { position: sticky; top: 58px; z-index: 4; display: flex; gap: .6rem; background: var(--stone); padding: .7rem; margin: -.7rem -.7rem .6rem; box-shadow: 0 4px 0 #0003; } .suche input { flex: 1; min-width: 0; width: auto; }
+@media (max-width: 860px) { header { position: static; } .suche { top: 0; } .suche .cats-m { flex: 0 1 45%; width: 45% !important; min-width: 0; } }
