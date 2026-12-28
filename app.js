@@ -226,9 +226,9 @@ function lagerNeu() {
   if (l.length < da.length || l.slice(0, da.length).some((i, k) => i.id !== da[k]) || (l.length > da.length && da.length < 90)) fillGrid(true);
 }
 const jaNein = k => h`<span class="row push"><button type="button" class="btn rot" data-act="lraus" data-k="${k}">Ja</button><button type="button" class="btn leer" data-act="lweg" data-k="">Nein</button></span>`;
-const lagerHtml = i => S.lager === 2 && S.wegL === String(i.id) ? h`<article class="item zeile frage" data-id="${i.id}"><div class="slot">${pic(i)}</div><div class="row" style="grid-column:2/-1"><b>${i.name} aus dem Shop löschen?</b>${jaNein(i.id)}</div></article>` : h`<article class="item zeile ${i.stock === 0 ? 'leer-lager' : ''} ${S.lager === 2 ? 'mit-muell' : ''}" data-id="${i.id}"><div class="slot">${pic(i)}</div><div class="name">${i.name}<small>${i.stock == null ? 'Noch nichts eingetragen' : i.stock === 0 ? 'Ausverkauft' : i.category}</small></div>
+const lagerHtml = i => S.lager === 2 && S.wegL === String(i.id) ? h`<article class="item zeile frage" data-id="${i.id}"><div class="slot">${pic(i)}</div><div class="row" style="grid-column:2/-1"><b>${i.name} aus dem Lager löschen?</b>${jaNein(i.id)}</div></article>` : h`<article class="item zeile ${i.stock === 0 ? 'leer-lager' : ''} ${S.lager === 2 ? 'mit-muell' : ''}" data-id="${i.id}"><div class="slot">${pic(i)}</div><div class="name">${i.name}<small>${i.stock == null ? 'Noch nichts eingetragen' : i.stock === 0 ? 'Ausverkauft' : i.category}</small></div>
     <label class="lager">Lager<input type="number" inputmode="numeric" min="0" max="1000000" value="${i.stock ?? ''}" placeholder="–" data-ch="stock" data-id="${i.id}" aria-label="Auf Lager: ${i.name}"></label>${S.lager === 2 && h`<span class="raus"><button type="button" data-act="lweg" data-k="${i.id}" aria-label="${i.name} löschen" title="Löschen">${MUELL}</button></span>`}</article>`;
-const allesWeg = () => { const e = $('#alles-weg'); if (e) e.innerHTML = !order?.length ? '' : (S.wegL === '*' ? h`<div class="row frage alles"><b>Wirklich ${order.length === 1 ? '1 Item' : `alle ${num(order.length)} Items`} aus dem Shop löschen?</b>${jaNein('*')}</div>` : h`<button type="button" class="muell" data-act="lweg" data-k="*">${MUELL} Alles löschen</button>`).s; };
+const allesWeg = () => { const e = $('#alles-weg'); if (e) e.innerHTML = !order?.length ? '' : (S.wegL === '*' ? h`<div class="row frage alles"><b>Wirklich ${order.length === 1 ? '1 Item' : `alle ${num(order.length)} Items`} aus dem Lager löschen?</b>${jaNein('*')}</div>` : h`<button type="button" class="muell" data-act="lweg" data-k="*">${MUELL} Alles löschen</button>`).s; };
 function tileHtml(i) {
   if (lagerAn()) return lagerHtml(i);
   const out = i.stock === 0, man = S.view === 'manage', im = [...S.cart].reduce((a, [k, q]) => a + (teile(k).id === i.id ? q : 0), 0);
@@ -327,7 +327,7 @@ function tipps() {
   return [...out].filter(i => i && !drin(i.id) && !weg.has(i)).slice(0, 4);
 }
 const tippHtml = (act = 'plus') => { const t = tipps(); return t.length ? h`<h3>Das könnte dir auch gefallen</h3><div class="tipps">${t.map(i => h`<button type="button" data-act="${act}" data-id="${i.id}" aria-label="${i.name} ${act === 'plus' ? 'dazulegen' : 'ansehen'}"><span class="slot">${pic(i)}</span><span class="tn">${i.name}</span>${dia(i.price)}</button>`)}</div>` : ''; };
-function obenTipps() { const e = $('#oben'); if (!e) return; e.innerHTML = nurDa() ? '<h2>Das ist gerade da</h2>' : S.cat || S.q.trim() ? '' : h`${tippHtml('show')}`.s; hydrate(e); }
+function obenTipps() { const e = $('#oben'); if (!e) return; e.innerHTML = nurDa() || S.cat || S.q.trim() ? '' : h`${tippHtml('show')}`.s; hydrate(e); }
 function coNeu() { $('#co-lines').innerHTML = coLines().s; $('#co-tipps').innerHTML = h`${tippHtml()}`.s; hydrate(dlg); coSum(); }
 function checkout() {
   if (!S.cart.size) return dlg.close();
@@ -458,8 +458,8 @@ const A = {
   go: d => { S.da = d.v === 'da'; S.view = S.da ? 'shop' : d.v; S.q = ''; S.cat = ''; S.wegL = ''; order = null; S.only = ''; if (d.v !== 'orders') S.order = null; paint(); scrollTo(0, 0); },
   logout: async () => { await rpc('duso_logout', { p_token: S.token }).catch(() => {}); leave(); },
   lweg: d => { const alt = S.wegL; S.wegL = d.k; for (const k of [alt, d.k]) if (k && k !== '*') tile(+k); allesWeg(); },
-  // Löschen heißt: nicht mehr im Shop und nicht mehr im Lager. Unter Preise, "Nicht im Shop", lässt es sich zurückholen
-  lraus: async d => { const ids = d.k === '*' ? filtered().map(i => i.id) : [+d.k]; S.wegL = ''; if (!ids.length) return; await patch(ids, { visible: false, stock: null }); order = null; fillGrid(true); toast(ids.length === 1 ? 'Gelöscht.' : `${num(ids.length)} Items gelöscht.`); },
+  // Löschen heißt nur: nicht mehr im Lager gezählt. Im Shop bleibt es und ist wieder bestellbar
+  lraus: async d => { const ids = d.k === '*' ? filtered().map(i => i.id) : [+d.k]; S.wegL = ''; if (!ids.length) return; await patch(ids, { stock: null }); order = null; fillGrid(true); toast(ids.length === 1 ? 'Aus dem Lager gelöscht.' : `${num(ids.length)} Items aus dem Lager gelöscht.`); },
   lager: d => { S.wegL = ''; S.lager = +d.n; S.q = ''; S.cat = ''; S.only = ''; order = null; paint(); scrollTo(0, 0); if (S.lager === 1) $('#q')?.focus(); },
   cat: d => { S.cat = d.c; order = null; counts(); const s = $('.cats-m'); if (s) s.value = S.cat; fillGrid(true); scrollTo(0, 0); },
   show: d => showItem(S.items.get(+d.id)),
