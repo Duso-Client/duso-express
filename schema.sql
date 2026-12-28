@@ -20,7 +20,6 @@ create table if not exists shop.settings (
   pickup_place  text not null default '',
   delivery_fee  int  not null default 5 check (delivery_fee >= 0),
   is_open       boolean not null default true,
-  general_pass  text,
   items_rev     int not null default 1
 );
 insert into shop.settings (id) values (1) on conflict do nothing;
@@ -173,6 +172,10 @@ drop function if exists public.duso_settings(text, jsonb, text);
 drop function if exists public.duso_login(text, text);
 drop function if exists public.duso_order(text, jsonb, text, jsonb, text, text, int);
 drop function if exists public.duso_request(text, text);
+drop function if exists public.duso_unlock(text, bigint);
+drop function if exists public.duso_login(text, text, text);
+drop function if exists public.duso_request(text, text, text);
+alter table shop.settings drop column if exists general_pass;  -- das gemeinsame Shop-Passwort gibt es nicht mehr
 drop function if exists public.duso_request_answer(text, bigint, boolean);
 
 -- ---------- interne Helfer (von außen nicht aufrufbar) ----------
@@ -304,7 +307,6 @@ language sql security definer set search_path = shop, public as $$
 $$;
 
 -- Geht genau einmal: Der Owner wird angelegt. Er heißt immer Duso_gamer.
--- Das allgemeine Passwort für Freunde ist immer "Duso Express".
 create or replace function public.duso_setup(p_pass text) returns jsonb
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare mid bigint;
@@ -314,26 +316,20 @@ begin
     raise exception 'Der Shop ist schon eingerichtet.';
   end if;
   insert into members (name, role, is_owner, pass) values ('Duso_gamer', 'chef', true, hash_pass(p_pass, 8)) returning id into mid;
-  update settings set general_pass = hash_pass('Duso Express', 4) where id = 1;
   return jsonb_build_object('token', new_session(mid));
 end $$;
 
 -- Fehler kommen hier als Ergebnis zurück statt als Exception,
 -- sonst würde der Fehlversuch-Zähler mit zurückgerollt.
--- Schritt 1: Username + Shop-Passwort (p_pass null). Schritt 2: dazu das eigene Passwort.
--- Wer nicht auf der Liste steht, kommt nach Schritt 1 zur Anfrage.
-create or replace function public.duso_login(p_name text, p_general text, p_pass text) returns jsonb
+-- Rein kommt man mit Username und eigenem Passwort. Wer nicht auf der Liste steht, kann anfragen.
+create or replace function public.duso_login(p_name text, p_pass text) returns jsonb
 language plpgsql security definer set search_path = shop, extensions, public as $$
-declare n text := lower(btrim(coalesce(p_name, ''))); m shop.members; g text;
+declare n text := lower(btrim(coalesce(p_name, ''))); m shop.members;
 begin
   delete from login_fails where at < now() - interval '10 minutes';
-  if (select count(*) from login_fails where name = left(n, 40)) >= 10 then
+  -- Nur der Owner-Account ist gegen Raten gesperrt. Alle anderen dürfen beliebig oft probieren (Wunsch des Owners).
+  if n = 'duso_gamer' and (select count(*) from login_fails where name = n) >= 10 then
     return jsonb_build_object('error', 'Zu viele Versuche. Warte 10 Minuten.');
-  end if;
-  select general_pass into g from settings;
-  if g is null or octet_length(coalesce(p_general, '')) > 72 or crypt(coalesce(p_general, ''), g) <> g then
-    insert into login_fails (name) values (left(n, 40));
-    return jsonb_build_object('error', 'Das Shop-Passwort stimmt nicht.');
   end if;
   select * into m from members where lower(name) = n;
   if m.id is null then
@@ -344,23 +340,18 @@ begin
   if m.pass is null then
     return jsonb_build_object('error', 'Du hast noch kein eigenes Passwort. Frag Duso_gamer.');
   end if;
-  if p_pass is null then return jsonb_build_object('step', 'passwort'); end if;
-  if octet_length(p_pass) > 72 or crypt(p_pass, m.pass) <> m.pass then
-    insert into login_fails (name) values (left(n, 40));
-    return jsonb_build_object('error', 'Dein eigenes Passwort stimmt nicht.');
+  if octet_length(coalesce(p_pass, '')) > 72 or crypt(coalesce(p_pass, ''), m.pass) <> m.pass then
+    if n = 'duso_gamer' then insert into login_fails (name) values (n); end if;
+    return jsonb_build_object('error', 'Das Passwort stimmt nicht.');
   end if;
   delete from login_fails where name = n;
   return jsonb_build_object('token', new_session(m.id));
 end $$;
 
-create or replace function public.duso_request(p_name text, p_note text, p_general text) returns void
+create or replace function public.duso_request(p_name text, p_note text) returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare n text := check_name(p_name);
 begin
-  if not exists (select 1 from settings where octet_length(coalesce(p_general, '')) <= 72
-      and crypt(coalesce(p_general, ''), general_pass) = general_pass) then
-    raise exception 'Das Shop-Passwort stimmt nicht.';
-  end if;
   if lower(n) = 'duso_gamer' then raise exception 'Dieser Name gehört dem Owner.'; end if;
   if exists (select 1 from members where lower(name) = lower(n)) then
     raise exception 'Du stehst schon auf der Liste. Log dich einfach ein.';
@@ -432,7 +423,7 @@ begin
   end if;
   select jsonb_build_object(
     'me', jsonb_build_object('name', m.name, 'role', m.role, 'prices', prices(m)),
-    'settings', to_jsonb(s) - 'general_pass' - 'id' || jsonb_build_object('has_general', s.general_pass is not null),
+    'settings', to_jsonb(s) - 'id',
     'orders', coalesce((select jsonb_agg(
         to_jsonb(o) - 'member_id' - 'customer_seen' - 'shop_seen' || jsonb_build_object(
           'unread', exists (select 1 from messages x where x.order_id = o.id and x.side <> side(m)
@@ -445,8 +436,7 @@ begin
   if m.role = 'chef' then
     r := r || jsonb_build_object(
       'members', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'role', role, 'active', active,
-          'owner', is_owner, 'can_price', can_price, 'has_pass', pass is not null, 'pass', case when not is_owner then pass_text end, 'last_seen', date_trunc('hour', last_seen), 'is_me', id = m.id,
-          'wartet', (select count(*) >= 10 from login_fails l where l.name = lower(members.name) and l.at > now() - interval '10 minutes'))
+          'owner', is_owner, 'can_price', can_price, 'has_pass', pass is not null, 'pass', case when not is_owner then pass_text end, 'last_seen', date_trunc('hour', last_seen), 'is_me', id = m.id)
           order by not is_owner, role <> 'chef', role <> 'team', lower(name)) from members),
       'requests', coalesce((select jsonb_agg(to_jsonb(q) order by q.id) from requests q), '[]'),
       'stats', stats());
@@ -700,7 +690,7 @@ begin
     end if;
     h := old.pass;
   else
-    if lower(btrim(p_pass)) = 'duso express' then raise exception 'Nimm ein anderes Passwort. Duso Express kennen alle.'; end if;
+    if lower(btrim(p_pass)) = 'duso express' then raise exception 'Nimm ein anderes Passwort. Duso Express errät jeder.'; end if;
     if btrim(p_pass) <> p_pass then raise exception 'Das Passwort darf nicht mit einem Leerzeichen anfangen oder aufhören.'; end if;
     h := hash_pass(p_pass, case when p_role = 'kunde' then 4 else 8 end);
   end if;
@@ -712,17 +702,8 @@ begin
     update members set name = n, role = p_role, active = p_active, pass = h,
       pass_text = case when is_owner then null else coalesce(p_pass, pass_text) end,
       can_price = p_role = 'team' and coalesce(p_can_price, false) where id = p_id;
-    if p_pass is not null then delete from login_fails where name = lower(n); end if;
     if p_id <> m.id and (not p_active or p_pass is not null) then delete from sessions where member_id = p_id; end if;
   end if;
-end $$;
-
--- Login-Sperre nach zu vielen falschen Versuchen sofort aufheben
-create or replace function public.duso_unlock(p_token text, p_id bigint) returns void
-language plpgsql security definer set search_path = shop, extensions, public as $$
-begin
-  perform me(p_token, array['chef']);
-  delete from login_fails where name = (select lower(m.name) from members m where m.id = p_id);
 end $$;
 
 create or replace function public.duso_member_delete(p_token text, p_id bigint) returns void
