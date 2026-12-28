@@ -164,6 +164,14 @@ create table if not exists shop.coupons (
 );
 alter table shop.orders add column if not exists discount int not null default 0;
 alter table shop.orders add column if not exists coupon text not null default '';
+-- Schritt "Wird gerade vorbereitet"
+alter table shop.orders drop constraint if exists orders_status_check;
+alter table shop.orders add constraint orders_status_check check (status in ('neu','angenommen','vorbereitung','unterwegs','geliefert','storniert'));
+-- Nummer pro Tag (deutsche Zeit), jeden Tag wieder ab 1
+alter table shop.orders add column if not exists day_no int;
+update shop.orders o set day_no = x.n from (select id, row_number() over (partition by (created_at at time zone 'Europe/Berlin')::date order by id) n from shop.orders) x
+  where x.id = o.id and o.day_no is null;
+alter table shop.settings add column if not exists max_open int not null default 10 check (max_open between 10 and 100);  -- offene Bestellungen pro Person
 alter table shop.settings add column if not exists stats_since timestamptz;  -- ab wann die Einnahmen zählen (Knopf "Zurücksetzen")
 -- Lieferung zu Koordinaten kostet fest 5 Dias
 alter table shop.settings alter column delivery_fee set default 5;
@@ -477,7 +485,7 @@ begin
               'body', x.body, 'event', x.is_event, 'at', x.at) order by x.id), '[]') from messages x where x.order_id = o.id)
         ) order by o.id desc)
       from (select * from orders where m.role <> 'kunde' or member_id = m.id order by id desc limit 200) o), '[]')
-    ,'gutscheine', coalesce((select jsonb_agg(jsonb_build_object('code', code, 'pct', pct) order by created_at)
+    ,'gutscheine', coalesce((select jsonb_agg(jsonb_build_object('code', code, 'pct', pct, 'order', from_order) order by created_at)
         from coupons where member_id = m.id and used_at is null), '[]')
   ) into r from settings s;
   if m.role = 'chef' then
@@ -509,8 +517,8 @@ begin
   if jsonb_typeof(p_cart) is distinct from 'array' or jsonb_array_length(p_cart) not between 1 and 60 then
     raise exception 'Dein Warenkorb ist leer oder zu voll.';
   end if;
-  if m.role = 'kunde' and (select count(*) from orders where member_id = m.id and status = 'neu') >= 10 then
-    raise exception 'Du hast schon 10 offene Bestellungen. Warte, bis die bearbeitet sind.';
+  if m.role = 'kunde' and (select count(*) from orders where member_id = m.id and status not in ('geliefert','storniert')) >= s.max_open then
+    raise exception 'Du hast schon % offene Bestellungen. Warte, bis welche fertig sind.', s.max_open;
   end if;
   for c in select (x->>'id')::bigint id, coalesce(nullif(x->'ench', 'null'), '{}') en, sum((x->>'qty')::int) qty, bool_and((x->>'qty')::int > 0) pos
              from jsonb_array_elements(p_cart) x group by 1, 2 order by 1, 2 loop
@@ -547,8 +555,10 @@ begin
     if k.used_at is not null then raise exception 'Dieser Rabattcode ist schon eingelöst.'; end if;
     rab := greatest(0, least(total - 1, (total * k.pct + 99) / 100));  -- aufgerundet, mindestens 1 Dia bleibt
   end if;
-  insert into orders (member_id, customer, lines, list_price, discount, coupon, fee, price, offer, offer_by, delivery, coords, wish_time, tip)
-  values (m.id, m.name, ls, total, rab, coalesce(k.code, ''), f, total - rab + f, p_offer, case when p_offer is not null then 'kunde' end,
+  perform pg_advisory_xact_lock(20261228);  -- damit nie zwei Bestellungen dieselbe Tagesnummer bekommen
+  insert into orders (day_no, member_id, customer, lines, list_price, discount, coupon, fee, price, offer, offer_by, delivery, coords, wish_time, tip)
+  values ((select coalesce(max(day_no), 0) + 1 from orders where (created_at at time zone 'Europe/Berlin')::date = (now() at time zone 'Europe/Berlin')::date),
+          m.id, m.name, ls, total, rab, coalesce(k.code, ''), f, total - rab + f, p_offer, case when p_offer is not null then 'kunde' end,
           p_delivery, co, left(btrim(coalesce(p_wish, '')), 60), coalesce(p_tip, 0)) returning id into oid;
   if k.code is not null then update coupons set used_order = oid, used_at = now() where code = k.code; end if;
   perform say(oid, 'kunde', m.name, 'Bestellung aufgegeben', true);
@@ -600,7 +610,7 @@ end $$;
 create or replace function public.duso_status(p_token text, p_order bigint, p_status text) returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
-        steps text[] := array['neu','angenommen','unterwegs','geliefert'];
+        steps text[] := array['neu','angenommen','vorbereitung','unterwegs','geliefert'];
 begin
   if o.status in ('geliefert','storniert') then raise exception 'Diese Bestellung ist schon abgeschlossen.'; end if;
   if p_status = 'storniert' then
@@ -620,6 +630,7 @@ begin
   update orders set status = p_status, offer = null, offer_by = null, done_at = case when p_status = 'geliefert' then now() end where id = o.id;
   perform say(o.id, side(m), m.name, case p_status
     when 'angenommen' then 'Bestellung angenommen'
+    when 'vorbereitung' then 'Wird gerade vorbereitet'
     when 'unterwegs' then case o.delivery when 'abholung' then 'Liegt zur Abholung bereit' else 'Wird gerade versendet' end
     when 'geliefert' then case o.delivery when 'abholung' then 'Abgeholt' else 'Ist angekommen' end
     else 'Bestellung storniert' end, true);
@@ -787,7 +798,8 @@ begin
   perform me(p_token, array['chef']);
   update settings set notice = left(btrim(coalesce(p_set->>'notice', '')), 300),
     pickup_place = left(btrim(coalesce(p_set->>'pickup_place', '')), 120),
-    is_open = coalesce((p_set->>'is_open')::boolean, true)
+    is_open = coalesce((p_set->>'is_open')::boolean, true),
+    max_open = greatest(10, least(100, coalesce((p_set->>'max_open')::int, max_open)))
     where id = 1;
 end $$;
 

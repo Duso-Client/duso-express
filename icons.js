@@ -168,7 +168,7 @@ function special(ns, id) {
   const e = (elements, t, gui = turned) => ({ elements, textures: { 0: t }, gui });
   if ((m = /^(ender_|trapped_)?chest$/.exec(id))) {
     const t = 'entity/chest/' + ({ ender_: 'ender', trapped_: 'trapped' }[m[1]] || 'normal');
-    return e([box([1, 0, 1], [14, 10, 14], 0, 19, 64, 64, '#0', true), box([1, 10, 1], [14, 5, 14], 0, 0, 64, 64, '#0', true), box([7, 8, 0], [2, 4, 1], 0, 0, 64, 64, '#0', true)], t);
+    return e([box([1, 0, 1], [14, 10, 14], 0, 19, 64, 64, '#0', true), box([1, 9.01, 1], [14, 5, 14], 0, 0, 64, 64, '#0', true), box([7, 7, 15], [2, 4, 1], 0, 0, 64, 64, '#0', true)], t);
   }
   if ((m = /^(?:(.+)_)?shulker_box$/.exec(id)))
     return e([box([0, 0, 0], [16, 8, 16], 0, 28, 64, 64), box([0, 4, 0], [16, 12, 16], 0, 0, 64, 64)], 'entity/shulker/shulker' + (m[1] ? '_' + m[1] : ''));
@@ -357,7 +357,7 @@ async function render(key) {
 
 /* ---------- Anbindung an die Seite ---------- */
 const ready = new Map(), wait = [], jobs = new Map(); let busy = 0;
-const store = key => (/_bed$/.test(key) ? 'v3' : VERSION) + key;
+const store = key => (/_bed$|:(ender_|trapped_)?chest$/.test(key) ? 'v4' : VERSION) + key;
 function pump() { while (busy < 40 && wait.length) { const j = wait.pop(); busy++; j().finally(() => { busy--; pump(); }); } }
 export function icon(key) {
   if (ready.has(key)) return Promise.resolve(ready.get(key));

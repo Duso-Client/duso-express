@@ -82,6 +82,7 @@ async function sync() {
     const neu = team() && n.orders.find(o => o.status === 'neu' && o.unread && !old.orders.some(x => x.id === o.id));
     if (neu) { ton.play('bestellt'); toast(`Neue Bestellung von ${neu.customer}!`); }
     else if (n.orders.some(o => o.unread && o.updated_at !== old.orders.find(x => x.id === o.id)?.updated_at)) ton.play('nachricht');
+    if (!old.settings.is_open && n.settings.is_open && !team()) { ton.play('nachricht'); toast('Der Shop ist wieder offen!'); }
     if (S.view === 'orders' || S.view === 'people') paint(); else head();
   }
   if (fresh) { for (const id of fresh) tile(id); counts(); cart(); }
@@ -137,16 +138,17 @@ function headHtml() {
   document.title = (un + rq ? `(${un + rq}) ` : '') + s.settings.shop_name;
   return h`<header><div class="head"><span class="logo"><img src="logo.svg" alt="">${s.settings.shop_name}</span><nav aria-label="Bereiche">${VIEWS().map(([k, t]) => h`<button data-act="go" data-v="${k}" ${S.view === k ? new Raw('aria-current="page"') : ''}>${t}${k === 'orders' && un ? h`<span class="badge">${un}</span>` : k === 'people' && rq ? h`<span class="badge">${rq}</span>` : ''}</button>`)}</nav>
     <div class="wer"><button class="btn alt ich" data-act="menu" aria-haspopup="dialog">${kopf(s.me.name)}${s.me.name}</button></div></div></header>
-    ${demo && DEMO}${!s.settings.is_open && h`<p class="hinweis zu">Der Shop hat gerade zu. Gucken geht, bestellen nicht.</p>`}${s.settings.notice && h`<p class="hinweis">${s.settings.notice}</p>`}${oben()}`;
+    ${demo && DEMO}${!s.settings.is_open && (S.view === 'shop' ? zuHtml() : h`<p class="hinweis zu">Der Shop hat gerade zu. Gucken geht, bestellen nicht.</p>`)}${s.settings.notice && h`<p class="hinweis">${s.settings.notice}</p>`}${oben()}`;
 }
+const zuHtml = () => h`<section class="nacht"><span class="lampe">${pic({ icon: 'minecraft:lantern' })}</span><div class="schild"><h2>Geschlossen</h2><p>Wir füllen gerade die Truhen auf.</p></div><span class="lampe">${pic({ icon: 'minecraft:lantern' })}</span><p class="unter">Schau dich ruhig um. Dein Warenkorb bleibt gespeichert, und bestellen kannst du, sobald wieder offen ist.</p></section>`;
 // Streifen oben: Kunden sehen ihre laufende Bestellung, das Team sieht neue Bestellungen
 function oben() {
   if (S.view === 'orders') return '';
   const l = S.st.orders.filter(o => !done(o)), neu = l.filter(o => o.status === 'neu');
   if (team()) return neu.length ? h`<button class="streifen" data-act="order" data-id="${neu[neu.length - 1].id}"><b>${neu.length === 1 ? 'Neue Bestellung von ' + neu[0].customer : neu.length + ' neue Bestellungen'}</b><span>Jetzt ansehen</span></button>` : '';
-  return l.slice(0, 2).map(o => h`<button class="streifen" data-act="order" data-id="${o.id}"><span>Bestellung ${o.id}</span><b>${label(o)}</b><span>Lieferzeit: ${o.eta || 'noch offen'}</span></button>`);
+  return l.slice(0, 2).map(o => h`<button class="streifen" data-act="order" data-id="${o.id}"><span>Bestellung ${nr(o)}</span><b>${label(o)}</b><span>Lieferzeit: ${o.eta || 'noch offen'}</span></button>`);
 }
-function head() { const e = $('#head'); if (e) e.innerHTML = headHtml().s; }
+function head() { const e = $('#head'); if (e) { e.innerHTML = headHtml().s; hydrate(e); } }
 function paint() {
   const keep = [...app.querySelectorAll('input[id],textarea[id]')].map(e => [e.id, e.value, e === document.activeElement]);
   const chatS = $('.chat'), bottom = !chatS || chatS.scrollTop + chatS.clientHeight > chatS.scrollHeight - 30, top = chatS?.scrollTop;
@@ -224,13 +226,12 @@ let wahl = {};
 const eBtns = l => l.map(x => h`<div class="vz"><span>${x.n}<small>${dia(x.p)} ${x.max > 1 ? 'pro Stufe' : ''}</small><small class="zu" data-zu="${x.k}" hidden></small></span><span class="stufen">${Array.from({ length: x.max }, (_, n) => h`<button type="button" data-act="ench" data-k="${x.k}" data-l="${n + 1}" aria-pressed="${String(wahl[x.k] === n + 1)}" aria-label="${x.n} ${ROM[n + 1]}">${x.max > 1 ? ROM[n + 1] : 'Ja'}</button>`)}</span></div>`);
 function showItem(i) {
   wahl = {}; const vz = passt(i), max = Math.min(9999, i.stock ?? 9999), n = S.cart.get(String(i.id)) || 1;
-  openDlg(h`<form class="dlg" data-form="add" data-id="${i.id}">${top(i.name)}<div class="row" style="flex-wrap:nowrap;align-items:start;gap:1.2rem"><div class="slot" style="width:170px">${pic(i)}</div><div class="stack" style="gap:.4rem"><p class="soft">${i.category}</p><p>${dia(i.price)} ${per(i)}</p>${i.stock != null && h`<p>Noch ${num(i.stock)} auf Lager</p>`}</div></div>
+  openDlg(h`<form class="dlg" data-form="add" data-id="${i.id}">${top(i.name)}<div class="row" style="flex-wrap:nowrap;align-items:start;gap:1.2rem"><div class="slot" style="width:170px">${pic(i)}</div><div class="stack" style="gap:.4rem"><p class="soft">${i.category}</p><p class="stk">${dia(i.price)} ${per(i)}</p>${i.stock != null && h`<p>Noch ${num(i.stock)} auf Lager</p>`}</div></div>
     <fieldset class="wieviel"><legend>${i.amount > 1 ? `Wie viele Pakete zu je ${num(i.amount)} Stück?` : 'Wie viele Stück?'}</legend>
       <div class="fest">${[1, 16, 32, 64].map(x => h`<button type="button" data-act="setz" data-n="${x}" aria-pressed="${String(x === n)}" ${x > max ? new Raw('disabled') : ''}>${x}</button>`)}</div>
       <div class="stell"><button type="button" data-act="mehr" data-n="-1" aria-label="Eins weniger">−</button><input name="qty" type="number" inputmode="numeric" min="1" max="${max}" value="${n}" required data-ch="sum" class="gross" aria-label="Eigene Zahl"><button type="button" data-act="mehr" data-n="1" aria-label="Eins mehr">+</button><button type="button" data-act="mehr" data-n="64" aria-label="64 mehr">+64</button></div></fieldset>
     ${vz.length > 0 && h`<fieldset class="vzs"><legend>Verzauberungen (kosten extra pro Stück)</legend>${eBtns(vz)}</fieldset>`}
     <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${dia(cost(i, n))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
-  if (matchMedia('(pointer: fine)').matches) dlg.querySelector('[name=qty]').select();
 }
 function editItem(i) {
   const n = !i; i ||= { name: '', category: S.cat || 'Eigenes', icon: '', amount: 1, price: 1, visible: true };
@@ -269,7 +270,7 @@ function menge(k, q) {
   if (q) { S.cart.set(k, q); ton.play('pop'); } else S.cart.delete(k);
   cart();
 }
-const coLines = () => h`<table class="lines">${lines().map(([i, q, k, e]) => h`<tr><td><div class="slot ${e ? 'glanz' : ''}">${pic(i)}</div></td><td>${i.name}${e && h`<div class="sm vz-text">${eText(e)}</div>`}<div class="soft sm">${dia(cost(i, 1, e))} ${per(i)}</div></td><td><input class="qty" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" value="${q}" data-ch="cq" data-k="${k}" aria-label="Menge ${i.name}, 0 zum Entfernen"></td><td>${dia(cost(i, q, e))}</td></tr>`)}</table>`;
+const coLines = () => h`<table class="lines">${lines().map(([i, q, k, e]) => h`<tr><td><div class="slot ${e ? 'glanz' : ''}">${pic(i)}</div></td><td>${i.name}${e && h`<div class="sm vz-text">${eText(e)}</div>`}<div class="soft sm">${dia(cost(i, 1, e))} ${per(i)}</div></td><td><input class="qty" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" value="${q}" data-ch="cq" data-k="${k}" aria-label="Menge ${i.name}"></td><td>${dia(cost(i, q, e))}</td><td class="raus"><button type="button" data-act="raus" data-k="${k}" aria-label="${i.name} entfernen" title="Entfernen">×</button></td></tr>`)}</table>`;
 // "Das könnte dir auch gefallen": erst was dazu passt, dann Ähnliches aus der gleichen Kategorie
 const DAZU = [[/elytra/, ['minecraft:firework_rocket', 'minecraft:shulker_box', 'minecraft:totem_of_undying']], [/(^|:)(bow|crossbow)$/, ['minecraft:arrow', 'minecraft:shield']], [/_(sword|axe|helmet|chestplate|leggings|boots)$|mace|trident/, ['minecraft:shield', 'minecraft:totem_of_undying', 'minecraft:golden_apple', 'minecraft:enchanted_book']], [/_pickaxe$|_shovel$/, ['minecraft:torch', 'minecraft:shulker_box', 'sophisticatedbackpacks:backpack']], [/^create/, ['create:wrench', 'create:goggles', 'create:cogwheel', 'create:shaft', 'create:andesite_alloy']], [/^sophisticated/, ['sophisticatedbackpacks:magnet_upgrade', 'sophisticatedbackpacks:stack_upgrade_tier_1']], [/^farmersdelight/, ['farmersdelight:cooking_pot', 'farmersdelight:hamburger', 'minecraft:golden_carrot']], [/end_crystal|dragon|chorus/, ['minecraft:ender_pearl', 'minecraft:elytra', 'minecraft:shulker_box']], [/beacon|netherite/, ['minecraft:iron_block', 'minecraft:netherite_upgrade_smithing_template', 'minecraft:golden_apple']], [/./, ['minecraft:shulker_box', 'minecraft:firework_rocket', 'minecraft:golden_carrot', 'create:wrench']]];
 // Was jemand oft kauft, bestimmt die Vorschläge. Gezeigt wird nur, was die Person noch nicht gekauft hat.
@@ -306,7 +307,7 @@ function checkout() {
       <label><input type="radio" name="preis" value="eigen" data-ch="dv"><b>Eigener Preis</b><span>Der Shop muss zustimmen</span></label></div>
       <label class="f" id="co-eigen" hidden>So viele Dias biete ich für alles<input name="offer" type="number" min="0" max="1000000" inputmode="numeric" class="gross" data-ch="tip" required disabled></label></fieldset>
     ${S.st.gutscheine.length > 0 && h`<fieldset id="co-codes"><legend>Dein Rabatt</legend><input type="hidden" name="code" value=""><div class="codes">${S.st.gutscheine.map(g => h`<button type="button" data-act="code" data-code="${g.code}" aria-pressed="false"><b>${g.pct} % Rabatt</b><span>${g.code}</span></button>`)}</div></fieldset>`}
-    <fieldset class="wieviel"><legend>Trinkgeld</legend><div class="fest">${[0, 5, 10, 20].map(n => h`<button type="button" data-act="tip" data-n="${n}">${n || 'Keins'}</button>`)}</div>
+    <fieldset class="wieviel"><legend>Trinkgeld</legend><div class="fest">${[0, 5, 10, 20].map(n => h`<button type="button" data-act="tip" data-n="${n}">${n ? dia(n) : 'Keins'}</button>`)}</div>
       <input name="tip" type="number" min="0" max="1000000" inputmode="numeric" placeholder="Andere Zahl" aria-label="Trinkgeld in Dias" data-ch="tip"></fieldset>
     <label class="f">Nachricht (wenn du willst)<textarea name="note" maxlength="500"></textarea></label><p class="err" role="alert"></p>
     <dl class="rechnung" id="co-sum"></dl><div class="row"><button class="btn bestell" ${s.is_open ? '' : new Raw('disabled')}>${s.is_open ? 'Bestellen' : 'Shop hat zu'}</button></div></form>`);
@@ -325,14 +326,17 @@ function coSum() {
 }
 
 /* ---------- Bestellungen ---------- */
-const label = o => o.status === 'unterwegs' && o.delivery === 'abholung' ? 'Liegt zum Abholen bereit' : o.status === 'geliefert' && o.delivery === 'abholung' ? 'Abgeholt' : { neu: 'Neue Bestellung', angenommen: 'Angenommen', unterwegs: 'Wird gerade versendet', geliefert: 'Angekommen', storniert: 'Storniert' }[o.status];
+const label = o => o.status === 'unterwegs' && o.delivery === 'abholung' ? 'Liegt zum Abholen bereit' : o.status === 'geliefert' && o.delivery === 'abholung' ? 'Abgeholt' : { neu: 'Neue Bestellung', angenommen: 'Angenommen', vorbereitung: 'Wird gerade vorbereitet', unterwegs: 'Wird gerade versendet', geliefert: 'Angekommen', storniert: 'Storniert' }[o.status];
 const when = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+// Nummern fangen jeden Tag wieder bei 1 an
+const tagVon = t => { const d = new Date(t), h = new Date(), g = new Date(); g.setDate(h.getDate() - 1); return d.toDateString() === h.toDateString() ? 'heute' : d.toDateString() === g.toDateString() ? 'gestern' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }); };
+const nr = o => `Nr. ${o.day_no} ${tagVon(o.created_at) === 'heute' || tagVon(o.created_at) === 'gestern' ? 'von ' : 'vom '}${tagVon(o.created_at)}`;
 const done = o => ['geliefert', 'storniert'].includes(o.status);
 function ordersView() {
-  const all = S.st.orders, l = all.filter(o => S.boardFilter === 'alle' || (S.boardFilter === 'offen') === !done(o)), o = all.find(x => x.id === S.order);
+  const all = S.st.orders, l = all.filter(o => S.boardFilter === 'alle' || (S.boardFilter === 'offen') === !done(o)).sort((a, b) => S.boardFilter === 'offen' ? a.id - b.id : b.id - a.id), o = all.find(x => x.id === S.order);
   const st = chef() && S.st.stats;
   return h`<div class="orders ${o ? 'mit' : ''}"><section class="board"><div class="top"><h2>${team() ? 'Bestellungen' : 'Deine Bestellungen'}</h2><select data-ch="bf" aria-label="Welche Bestellungen">${[['offen', 'Offen'], ['fertig', 'Fertig'], ['alle', 'Alle']].map(([v, t]) => h`<option value="${v}" ${S.boardFilter === v ? new Raw('selected') : ''}>${t}</option>`)}</select></div>
-    ${l.map(x => h`<button class="zug" data-act="order" data-id="${x.id}" aria-current="${String(x.id === S.order)}">${team() ? kopf(x.customer) : h`<span class="nr">${x.id}</span>`}<span class="was">${team() ? x.customer : x.lines.slice(0, 2).map(i => i.name).join(', ') + (x.lines.length > 2 ? ` +${x.lines.length - 2}` : '')}${x.unread && h`<span class="neu-pkt" title="Neue Nachricht"></span>`}</span>${dia(x.price + (x.tip || 0))}<span class="unten"><span>${label(x)}${x.offer != null ? `, Vorschlag ${num(x.offer)}` : ''}</span><span>${x.eta || x.wish_time || when(x.created_at)}</span></span></button>`)}
+    ${l.map(x => h`<button class="zug" data-act="order" data-id="${x.id}" aria-current="${String(x.id === S.order)}">${team() ? kopf(x.customer) : h`<span class="nr">${x.day_no}</span>`}<span class="was">${team() ? x.customer : x.lines.slice(0, 2).map(i => i.name).join(', ') + (x.lines.length > 2 ? ` +${x.lines.length - 2}` : '')}${x.unread && h`<span class="neu-pkt" title="Neue Nachricht"></span>`}</span>${dia(x.price + (x.tip || 0))}<span class="unten"><span>${label(x)}${x.offer != null ? `, Vorschlag ${num(x.offer)}` : ''}</span><span>${x.eta || x.wish_time || nr(x)}</span></span></button>`)}
     ${!l.length && h`<p class="nix" style="color:#c9d4d0">${all.length ? 'Hier ist gerade nichts.' : team() ? 'Noch keine Bestellungen.' : 'Du hast noch nichts bestellt. Leg im Shop was in den Warenkorb.'}</p>`}
     ${st && h`<button class="wochengeld" data-act="order" data-id="" ${o ? '' : new Raw('aria-current="true"')}><span>Diese Woche verdient</span>${dia(st.wochen.at(-1).d)}<small>Statistik ansehen</small></button>`}</section>
     ${o ? detail(o) : st ? statistik(st) : h`<p class="nix">Such dir links eine Bestellung aus.</p>`}</div>`;
@@ -347,7 +351,12 @@ function statistik(st) {
       <div><h3>Beste Kunden</h3>${st.kunden.length ? st.kunden.map(k => h`<div class="row bester">${kopf(k.name)}<b>${k.name}</b><span class="push">${dia(k.d)}</span></div>`) : h`<p class="soft">Diese Woche noch keine.</p>`}</div></div>
     <div><h3>Rabatte</h3>${S.st.rabatte.length ? h`<div class="rabatte">${S.st.rabatte.map(c => h`<div class="row">${kopf(c.name)}<div><b>${c.name}</b>, ${c.pct} %<div class="soft sm"><span class="code">${c.code}</span>, ${c.used ? 'eingelöst' : 'noch nicht eingelöst'}</div></div>${!c.used && h`<button class="btn leer push" data-act="del-code" data-code="${c.code}">Löschen</button>`}</div>`)}</div>` : h`<p class="soft">Noch keine. Öffne eine fertige Bestellung, dort kannst du einen Rabatt geben.</p>`}</div></section>`;
 }
-const STEP = ['minecraft:writable_book', 'minecraft:emerald', 'minecraft:elytra', 'minecraft:chest'];
+const STEP = { abholung: ['writable_book', 'emerald', 'diamond_axe', 'chest', 'firework_rocket'], koordinaten: ['writable_book', 'emerald', 'diamond_axe', 'elytra', 'chest'] };
+for (const k in STEP) STEP[k] = STEP[k].map(x => 'minecraft:' + x);
+function danke(o) {
+  const g = S.st.gutscheine.find(g => g.order === o.id);
+  return h`<div class="danke"><span class="slot">${pic({ icon: 'minecraft:firework_rocket' })}</span><div><h3>Vielen Dank für deinen Einkauf!</h3>${g ? h`<p>Als Dankeschön bekommst du <b>${g.pct} % Rabatt</b> auf deinen nächsten Einkauf. Dein Code <span class="code">${g.code}</span> wartet an der Kasse auf dich.</p>` : h`<p>Viel Spaß damit und bis zum nächsten Mal.</p>`}</div></div>`;
+}
 function rabattHtml(o) {
   const c = S.st.rabatte.find(c => c.order === o.id);
   return c ? h`<p>${o.customer} hat für diese Bestellung ${c.pct} % Rabatt bekommen: <span class="code">${c.code}</span> (${c.used ? 'eingelöst' : 'noch nicht eingelöst'})</p>` : h`<form class="deal" data-form="rabatt" data-id="${o.id}"><p><b>Rabatt für den nächsten Einkauf?</b> ${o.customer} bekommt automatisch einen Code.</p><div class="schreib"><input type="number" name="pct" id="rab-${o.id}" data-keep min="1" max="90" required inputmode="numeric" placeholder="Prozent, z. B. 5" aria-label="Rabatt in Prozent"><button class="btn alt">Rabatt geben</button></div><p class="err" role="alert"></p></form>`;
@@ -355,12 +364,14 @@ function rabattHtml(o) {
 // Hat sich der Preis seit der Bestellung geändert? Bei Verzaubertem steckt mehr im Preis, da passt der Vergleich nicht.
 const neuPreis = (o, l) => { const i = S.items.get(l.item_id); return !done(o) && i && !l.ench && i.amount === l.amount && i.price !== l.price && h`<div class="sm preis-neu">Preis geändert: jetzt ${dia(i.price)} im Shop. Für diese Bestellung gilt der alte Preis.</div>`; };
 function detail(o) {
-  const me = team() ? 'shop' : 'kunde', steps = ['neu', 'angenommen', 'unterwegs', 'geliefert'], at = steps.indexOf(o.status), c = o.coords;
-  const next = { neu: ['angenommen', 'Annehmen'], angenommen: ['unterwegs', o.delivery === 'abholung' ? 'Liegt bereit' : 'Jetzt versenden'], unterwegs: ['geliefert', o.delivery === 'abholung' ? 'Wurde abgeholt' : 'Ist angekommen'] }[o.status];
+  const me = team() ? 'shop' : 'kunde', mein = !team() || o.customer === S.st.me.name, hol = o.delivery === 'abholung', steps = ['neu', 'angenommen', 'vorbereitung', 'unterwegs', 'geliefert'], at = steps.indexOf(o.status), c = o.coords;
+  const next = { neu: ['angenommen', 'Annehmen'], angenommen: ['vorbereitung', 'Wird vorbereitet'], vorbereitung: ['unterwegs', hol ? 'Liegt zum Abholen bereit' : 'Jetzt versenden'] }[o.status];
   return h`<section class="detail"><button class="link zurueck" data-act="order" data-id="">Zurück zur Liste</button>
-    <div class="row">${team() && kopf(o.customer)}<h2>${team() ? `Bestellung von ${o.customer}` : `Bestellung ${o.id}`}</h2><span class="soft">${team() ? `Nr. ${o.id}, ` : ''}${when(o.created_at)}</span></div>
-    ${o.status === 'storniert' ? h`<div class="stand"><b>Storniert</b></div>` : h`<div class="status s${at}"><ol>${steps.map((s, i) => h`<li class="${i < at || o.status === 'geliefert' ? 'fertig' : i === at ? 'jetzt' : ''}" ${i === at ? new Raw('aria-current="step"') : ''}><span class="slot">${pic({ icon: STEP[i] })}</span><b>${label({ ...o, status: s })}</b></li>`)}</ol>
+    <div class="row">${team() && kopf(o.customer)}<h2>${team() ? `Bestellung von ${o.customer}` : 'Deine Bestellung'}</h2><span class="soft">${nr(o)}, ${new Date(o.created_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr</span></div>
+    ${o.status === 'storniert' ? h`<div class="stand"><b>Storniert</b></div>` : h`<div class="status s${at}"><ol>${steps.map((s, i) => h`<li class="${i < at || o.status === 'geliefert' ? 'fertig' : i === at ? 'jetzt' : ''}" ${i === at ? new Raw('aria-current="step"') : ''}><span class="slot">${pic({ icon: STEP[hol ? 'abholung' : 'koordinaten'][i] })}</span><b>${label({ ...o, status: s })}</b></li>`)}</ol>
       ${!done(o) && h`<p>Aktuelle Lieferzeit: <b>${o.eta || 'noch offen'}</b></p>`}</div>`}
+    ${mein && o.status === 'geliefert' && danke(o)}
+    ${team() && next && o.status !== 'neu' && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="${next[0]}">${next[1]}</button>`}
     ${team() && o.status === 'neu' && o.offer == null && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="angenommen">Bestellung annehmen</button>`}
     <table class="lines">${o.lines.map(l => h`<tr><td><div class="slot">${pic(S.items.get(l.item_id))}</div></td><td><b>${num(l.qty * l.amount)}×</b> ${l.name}${l.ench && h`<div class="sm vz-text">${l.ench}</div>`}<div class="soft sm">${dia(l.price)} ${l.amount > 1 ? `pro ${l.amount} Stück` : 'pro Stück'}</div>${neuPreis(o, l)}</td><td>${dia(l.sum)}</td></tr>`)}
       ${o.discount > 0 && h`<tr><td></td><td>Rabatt (${o.coupon})</td><td>−${dia(o.discount)}</td></tr>`}${o.fee > 0 && h`<tr><td></td><td>Lieferung zu Koordinaten</td><td>${dia(o.fee)}</td></tr>`}${o.tip > 0 && h`<tr><td></td><td>Trinkgeld</td><td>${dia(o.tip)}</td></tr>`}<tr class="sum"><td></td><td>${o.price !== o.list_price - o.discount + o.fee ? h`Verhandelter Preis <span class="alt-preis">${num(o.list_price - o.discount + o.fee)}</span>` : 'Zu zahlen'}</td><td>${dia(o.price + (o.tip || 0))}</td></tr></table>
@@ -368,8 +379,8 @@ function detail(o) {
     ${o.status === 'neu' && h`<div class="deal">${o.offer != null ? o.offer_by === me ? h`<p>Dein Vorschlag: ${dia(o.offer)} Jetzt ist ${me === 'shop' ? o.customer : 'der Shop'} dran.</p>` : h`<div class="row"><p>${o.offer_by === 'shop' ? 'Der Shop' : o.customer} schlägt vor: ${dia(o.offer)}</p><span class="row push"><button class="btn" data-act="deal" data-y="1" data-id="${o.id}" data-n="${o.offer}">Annehmen</button><button class="btn leer" data-act="deal" data-id="${o.id}" data-n="${o.offer}">Ablehnen</button></span></div>` : h`<p><b>Verhandeln:</b> Schlag einen anderen Gesamtpreis vor.</p>`}
       <form class="schreib" data-form="offer" data-id="${o.id}"><input type="number" min="0" name="n" id="offer-${o.id}" data-keep required placeholder="Dias" aria-label="Dein Vorschlag in Dias"><button class="btn alt">Vorschlagen</button></form></div>`}
     ${team() && !done(o) && h`<form class="schreib" data-form="eta" data-id="${o.id}"><input name="eta" id="eta-${o.id}" data-keep maxlength="60" placeholder="Lieferzeit, z. B. heute 19 Uhr" aria-label="Lieferzeit"><button class="btn alt">Zeit setzen</button></form>`}
-    ${!team() && o.status === 'unterwegs' && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="geliefert">${o.delivery === 'abholung' ? 'Ich habe es abgeholt' : 'Ist bei mir angekommen'}</button>`}
-    ${!done(o) && (team() || o.status === 'neu') ? h`<div class="row">${team() && next && (o.status !== 'neu') && h`<button class="btn" data-act="status" data-id="${o.id}" data-s="${next[0]}">${next[1]}</button>`}<button class="btn leer push" data-act="status" data-id="${o.id}" data-s="storniert">Stornieren</button></div>` : ''}
+    ${o.status === 'unterwegs' && (mein ? h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="geliefert">${hol ? 'Ich habe es abgeholt' : 'Ist bei mir angekommen'}</button>` : h`<p class="warten">Jetzt ist ${o.customer} dran und klickt auf „${hol ? 'Ich habe es abgeholt' : 'Ist bei mir angekommen'}“. <button class="link" data-act="status" data-id="${o.id}" data-s="geliefert">Vergessen? Selbst abschließen</button></p>`)}
+    ${!done(o) && (team() || o.status === 'neu') ? h`<div class="row"><button class="btn leer push" data-act="status" data-id="${o.id}" data-s="storniert">Stornieren</button></div>` : ''}
     ${chef() && o.status === 'geliefert' && rabattHtml(o)}
     <h3>Chat mit ${team() ? o.customer : 'dem Shop'}</h3><div class="chat">${o.messages.map((m, i) => { const a = o.messages[i - 1], same = a && !a.event && a.author === m.author; return m.event ? h`<p class="msg ev">${m.body}<small>${m.author}, ${when(m.at)}</small></p>` : h`<div class="msg ${m.side === me ? 'mein' : ''}">${!same && h`${kopf(m.author)}<b class="von">${m.author}${m.side === 'shop' && h` <i class="team">${m.author === 'Duso_gamer' ? 'Owner' : 'Team'}</i>`}</b>`}<span class="blase">${m.body}<small>${when(m.at).split(', ').pop()}</small></span></div>`; })}${!o.messages.length && h`<p class="soft">Der Chat wurde 3 Tage nach dem Abschluss gelöscht.</p>`}</div>
     ${done(o) && o.messages.length > 0 && h`<p class="sm soft">Der Chat löscht sich 3 Tage nach der letzten Nachricht.</p>`}
@@ -390,7 +401,7 @@ function peopleView() {
       <div class="soft sm">${m.owner ? 'Darf alles' : m.role === 'team' ? 'Bestellungen und Chat' + (m.can_price ? ', Preise und Items' : '') : 'Shop und eigene Bestellungen'}, ${m.last_seen ? 'zuletzt da am ' + new Date(m.last_seen).toLocaleDateString('de-DE') : 'war noch nie da'}</div>${!m.owner && (m.has_pass ? S.pw && h`<div class="pw">Passwort: <b>${m.pass || 'neu vergeben unter Ändern'}</b></div>` : h`<div class="err sm">Braucht noch ein Passwort. Klick auf Ändern.</div>`)}</div>
       <span class="row push"><button class="btn leer" data-act="member" data-id="${m.id}">Ändern</button>${!m.owner && h`<button class="btn leer" data-act="sperr" data-id="${m.id}">${m.active ? 'Sperren' : 'Entsperren'}</button><button class="btn rot" data-act="del-member" data-id="${m.id}">Kicken</button>`}</span></div>`)}</section></div>
     <div class="stack"><form class="panel" data-form="new-member"><h2>Jemanden hinzufügen</h2><label class="f">Minecraft-Username<input name="name" id="nm-name" data-keep required maxlength="20" autocomplete="off"></label>${roleSel('kunde', false)}<label class="f">Eigenes Passwort<input name="pass" id="nm-pass" data-keep required minlength="4" maxlength="60" autocomplete="off"><small>Mindestens 4 Zeichen, im Team 8. Damit loggt sich nur diese Person ein.</small></label><p class="err" role="alert"></p><button class="btn">Hinzufügen</button></form>
-    <form class="panel" data-form="settings"><h2>Abholen und Liefern</h2><label class="f">Abholort<input name="pickup_place" id="e-ort" data-keep maxlength="120" value="${e.pickup_place}" placeholder="z. B. am Spawn"></label><p class="soft">Lieferung zu Koordinaten kostet immer ${dia(e.delivery_fee)} extra.</p><label class="f">Ansage oben auf der Seite<input name="notice" id="e-ansage" data-keep maxlength="300" value="${e.notice}"></label><p class="err" role="alert"></p><button class="btn">Speichern</button></form></div></div>`;
+    <form class="panel" data-form="settings"><h2>Abholen und Liefern</h2><label class="f">Abholort<input name="pickup_place" id="e-ort" data-keep maxlength="120" value="${e.pickup_place}" placeholder="z. B. am Spawn"></label><p class="soft">Lieferung zu Koordinaten kostet immer ${dia(e.delivery_fee)} extra.</p><label class="f">So viele offene Bestellungen darf jeder gleichzeitig haben<input name="max_open" id="e-max" data-keep type="number" inputmode="numeric" min="10" max="100" required value="${e.max_open}"><small>10 bis 100</small></label><label class="f">Ansage oben auf der Seite<input name="notice" id="e-ansage" data-keep maxlength="300" value="${e.notice}"></label><p class="err" role="alert"></p><button class="btn">Speichern</button></form></div></div>`;
 }
 const roleSel = (r, p) => h`<label class="f">Rolle<select name="role" data-ch="rolle">${Object.entries({ kunde: 'Kunde: Shop und eigene Bestellungen', team: 'Team: kümmert sich um Bestellungen' }).map(([v, t]) => h`<option value="${v}" ${v === r ? new Raw('selected') : ''}>${t}</option>`)}</select></label><label class="c" data-nur-team ${r === 'team' ? '' : new Raw('hidden')}><input type="checkbox" name="can_price" ${p ? new Raw('checked') : ''}> Darf auch Preise und Items ändern</label>`;
 function acceptReq(q) {
@@ -413,6 +424,7 @@ const A = {
   cat: d => { S.cat = d.c; order = null; counts(); const s = $('.cats-m'); if (s) s.value = S.cat; fillGrid(true); scrollTo(0, 0); },
   show: d => showItem(S.items.get(+d.id)),
   setz: d => setQty(+d.n),
+  raus: d => { S.cart.delete(d.k); cart(); tile(teile(d.k).id); if (S.cart.size) coNeu(); else dlg.close(); },
   code: d => { const c = dlg.querySelector('[name=code]'); c.value = c.value === d.code ? '' : d.code; coSum(); },
   'del-code': d => sure(`Rabattcode ${d.code} löschen?`, 'Löschen', async () => { await call('coupon_delete', { p_code: d.code }); await sync(); }),
   tip: d => { dlg.querySelector('[name=tip]').value = +d.n || ''; coSum(); },
@@ -431,7 +443,7 @@ const A = {
   'del-item': d => sure(`"${S.items.get(+d.id).name}" wirklich löschen?`, 'Löschen', async () => { await call('item_delete', { p_id: +d.id }); await sync(); }),
   order: d => openOrder(d.id ? +d.id : null),
   deal: async d => { await call('answer', { p_order: +d.id, p_amount: +d.n, p_yes: !!d.y }); await sync(); },
-  status: async d => { const go = async () => { await call('status', { p_order: +d.id, p_status: d.s }); await sync(); }; if (d.s === 'storniert') sure(`Bestellung ${d.id} wirklich stornieren?`, 'Stornieren', go); else await go(); },
+  status: async d => { const go = async () => { await call('status', { p_order: +d.id, p_status: d.s }); await sync(); if (d.s === 'geliefert' && S.st.orders.find(o => o.id === +d.id)?.customer === S.st.me.name) { ton.play('bestellt'); regen(); $('.danke')?.scrollIntoView({ block: 'center' }); } }; if (d.s === 'storniert') sure('Bestellung wirklich stornieren?', 'Stornieren', go); else await go(); },
   member: d => editMember(S.st.members.find(m => m.id === +d.id)), 'del-member': d => sure(`${S.st.members.find(m => m.id === +d.id).name} wirklich kicken?`, 'Kicken', async () => { await call('member_delete', { p_id: +d.id }); await sync(); }),
   req: async d => { const q = S.st.requests.find(x => x.id === +d.id); if (d.y) return acceptReq(q); await call('request_delete', { p_id: q.id }); await sync(); },
   reset: () => sure('Einnahmen auf 0 setzen? Die Bestellungen bleiben erhalten.', 'Auf 0 setzen', async () => { await call('stats_reset'); await sync(); toast('Einnahmen stehen wieder auf 0.'); }),
@@ -461,7 +473,7 @@ const F = {
   accept: async (f, d) => { await call('member_save', { p_id: null, p_name: d.name, p_role: 'kunde', p_active: true, p_pass: f.pass, p_can_price: false }); dlg.close(); await sync(); toast(`${d.name} darf jetzt rein.`); },
   'new-member': async (f, d, el) => { await call('member_save', { p_id: null, p_name: f.name, p_role: f.role, p_active: true, p_pass: f.pass || null, p_can_price: !!f.can_price }); el.reset(); await sync(); toast(`${f.name} darf jetzt rein.`); },
   member: async (f, d, el) => { const alt = S.st.members.find(m => m.id === +d.id); if (f.pass === alt.pass) f.pass = ''; await call('member_save', { p_id: +d.id, p_name: f.name, p_role: f.role, p_active: S.st.members.find(m => m.id === +d.id).active, p_pass: f.pass || null, p_can_price: !!f.can_price }); dlg.close(); await sync(); toast('Gespeichert.'); },
-  settings: async f => { await call('settings', { p_set: { notice: f.notice, pickup_place: f.pickup_place, is_open: S.st.settings.is_open } }); await sync(); toast('Gespeichert.'); },
+  settings: async f => { await call('settings', { p_set: { max_open: +f.max_open, notice: f.notice, pickup_place: f.pickup_place, is_open: S.st.settings.is_open } }); await sync(); toast('Gespeichert.'); },
 };
 async function login(token, name) { S.token = token; ls.set('token', token); ls.set('name', name.trim()); await enter(); }
 const setQty = n => { const f = dlg.querySelector('[name=qty]'); f.value = Math.max(1, Math.min(+f.max || 1, n)); sumUp(f); };
