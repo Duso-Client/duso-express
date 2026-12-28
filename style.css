@@ -180,3 +180,12 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 @media (max-width: 860px) { .logo img { width: 30px; height: 30px; } .gate-logo { width: 72px; margin-bottom: .9rem; } }
 .pw { font-size: 1rem; } .pw b { color: var(--brass); user-select: all; }
 .ticket input[readonly] { opacity: .75; }
+
+/* Verzauberungen und Vorschläge */
+.vzs { border: 2px solid var(--line); padding: .6rem .8rem; max-height: 290px; overflow-y: auto; display: grid; gap: .45rem; min-width: 0; } .vzs legend { font-weight: 600; padding: 0 .4rem; }
+.vz { display: flex; justify-content: space-between; align-items: center; gap: .75rem; } .vz small { display: flex; align-items: center; gap: .3rem; color: var(--soft); }
+.stufen { display: flex; gap: 4px; flex: none; } .stufen button { min-width: 38px; min-height: 38px; border: 2px solid var(--line); background: var(--feld); font-weight: 600; } .stufen button:hover { border-color: var(--brass); } .stufen button[aria-pressed=true] { background: #8b5bd6; border-color: #d9bcff; color: #fff; }
+.vz-text { color: #d9bcff; } .glanz.slot, .glanz .slot { background: linear-gradient(135deg, #8f948c 20%, #a98fd0 50%, #8f948c 80%); }
+.tipps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; margin-top: .5rem; } .tipps button { border: 0; background: var(--feld); padding: .5rem; display: grid; gap: .3rem; justify-items: center; align-content: start; } .tipps button:hover { background: var(--pine2); } .tipps .slot { width: 60px; } .tipps .tn { font-size: .88rem; line-height: 1.2; overflow-wrap: anywhere; }
+@media (max-width: 520px) { .tipps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.team { font: 600 .8rem Schild; background: var(--brass); color: #1f1503; padding: 0 .35rem; margin-left: .25rem; }

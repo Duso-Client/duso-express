@@ -1,5 +1,5 @@
 // Fahrstuhlmusik und Sounds. Alles wird live im Browser erzeugt, es gibt keine Musikdateien und keine fremden Rechte.
-const V = { musik: 18, toene: 50 };   // feste Lautstärke, 0 bis 100: Musik leise im Hintergrund
+const V = { musik: 4, toene: 16 };   // feste Lautstärke, 0 bis 100: beides ganz leise
 const mv = () => V.musik / 100 * 1.1;
 
 let ac, out, mus, timer, next = 0, step = 0;

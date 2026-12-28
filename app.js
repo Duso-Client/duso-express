@@ -1,6 +1,6 @@
 import { rpc, demo } from './backend.js';
 import * as ton from './music.js';
-import { hydrate, cached, direct, icon, kvGet, kvSet } from './icons.js';
+import { hydrate, cached, direct, icon, kvGet, kvSet, vorladen } from './icons.js';
 
 const $ = s => document.querySelector(s), app = $('#app'), dlg = $('#dlg');
 const ls = { get: k => { try { return JSON.parse(localStorage.getItem('duso.' + k)); } catch { return null; } }, set: (k, v) => localStorage.setItem('duso.' + k, JSON.stringify(v)) };
@@ -22,7 +22,7 @@ document.addEventListener('error', e => { const i = e.target; if (i.dataset?.kop
 const pic = i => { const k = i?.icon || '', u = k && cached(k); return u ? h`<img alt="" src="${u}">` : k && !direct(k) ? h`<img alt="" data-icon="${k}">` : h`<img alt="" class="fehlt">`; };
 
 /* ---------- Zustand ---------- */
-const S = { token: ls.get('token'), info: null, st: null, items: new Map(), rev: 0, view: 'shop', order: null, cat: '', q: '', only: '', shown: 0, cart: new Map(ls.get('cart') || []), boardFilter: 'offen' };
+const S = { token: ls.get('token'), info: null, st: null, items: new Map(), rev: 0, view: 'shop', order: null, cat: '', q: '', only: '', sort: '', shown: 0, cart: new Map((ls.get('cart') || []).map(([k, q]) => [String(k), q])), boardFilter: 'offen' };
 const chef = () => S.st?.me.role === 'chef', prices = () => !!S.st?.me.prices, team = () => S.st && S.st.me.role !== 'kunde';
 const call = (fn, a = {}) => rpc('duso_' + fn, { p_token: S.token, ...a });
 
@@ -35,7 +35,16 @@ function fail(e) {
 function leave() { clearTimeout(pollT); S.token = null; ls.set('token', null); S.st = null; S.items.clear(); S.rev = 0; S.order = null; S.view = 'shop'; dlg.close(); gate(); }
 
 /* ---------- Preise ---------- */
-const cost = (i, q) => i.price * q;
+// Im Warenkorb steht "12" oder mit Verzauberung "12|mending:1,unbreaking:3"
+const ench = () => S.st?.settings.enchants || [];
+const teile = k => { const [id, e] = String(k).split('|'); return { id: +id, e: e ? Object.fromEntries(e.split(',').map(x => x.split(':')).map(([a, b]) => [a, +b])) : null }; };
+const ckey = (id, e) => { const l = ench().filter(x => e?.[x.k]); return id + (l.length ? '|' + l.map(x => `${x.k}:${e[x.k]}`).join(',') : ''); };
+const ROM = ['', 'I', 'II', 'III', 'IV', 'V'];
+const eCost = e => e ? ench().reduce((a, x) => a + (e[x.k] || 0) * x.p, 0) : 0;
+const eText = e => ench().filter(x => e?.[x.k]).map(x => x.n + (x.max > 1 ? ' ' + ROM[e[x.k]] : '')).join(', ');
+const passt = i => ench().filter(x => new RegExp(x.on).test(i.icon));
+const drin = id => [...S.cart.keys()].some(k => teile(k).id === id);
+const cost = (i, q, e) => (i.price + eCost(e) * i.amount) * q;
 const per = i => i.amount > 1 ? `pro ${num(i.amount)} Stück` : 'pro Stück';
 
 /* ---------- Einlass ---------- */
@@ -81,9 +90,9 @@ async function sync() {
 }
 async function loadItems() {
   const r = await call('items', { p_since: S.rev }), ids = [];
-  for (const i of r.items) { ids.push(i.id); if (i.gone) { S.items.delete(i.id); S.cart.delete(i.id); } else S.items.set(i.id, i); }
+  for (const i of r.items) { ids.push(i.id); if (i.gone) S.items.delete(i.id); else S.items.set(i.id, i); }
   S.rev = r.rev; order = null;
-  for (const id of [...S.cart.keys()]) if (!S.items.has(id)) S.cart.delete(id);
+  for (const k of [...S.cart.keys()]) if (!S.items.has(teile(k).id)) S.cart.delete(k);
   kvSet(cacheKey(), { rev: S.rev, items: [...S.items.values()] });
   return ids;
 }
@@ -172,8 +181,8 @@ function shopView() {
   return h`<div class="shop"><div class="cats" role="group" aria-label="Kategorien">${catsHtml()}</div><section>
     <div class="tools"><input type="search" id="q" placeholder="Item suchen" aria-label="Item suchen" value="${S.q}">
       <select class="cats-m" data-ch="cat" aria-label="Kategorie">${opt('', 'Alles', S.cat)}<optgroup label="Unsere Mods">${c.mods.map(k => opt(k, k, S.cat))}</optgroup><optgroup label="Minecraft">${c.van.map(k => opt(k, k, S.cat))}</optgroup></select>
-      ${man && h`<select data-ch="only" aria-label="Filter">${[['', 'Alle Items'], ['open', 'Preis noch nicht geprüft'], ['hidden', 'Ausgeblendet']].map(([v, t]) => opt(v, t, S.only))}</select>`}
-      ${man && h`<button class="btn" data-act="edit">Eigenes Item</button><button class="btn alt" data-act="import">Fehlende Items nachladen</button>`}</div>
+      ${man && h`<select data-ch="only" aria-label="Filter">${[['', 'Alle Items'], ['shown', 'Im Shop'], ['hidden', 'Nicht im Shop'], ['open', 'Preis noch nicht geprüft']].map(([v, t]) => opt(v, t, S.only))}</select><select data-ch="sort" aria-label="Reihenfolge">${[['', 'Normale Reihenfolge'], ['teuer', 'Teuerste zuerst'], ['billig', 'Günstigste zuerst'], ['neu', 'Zuletzt geändert']].map(([v, t]) => opt(v, t, S.sort))}</select>`}
+      ${man && h`<button class="btn" data-act="edit">Eigenes Item</button><button class="btn alt" data-act="enchants">Verzauberungen</button><button class="btn alt" data-act="import">Fehlende Items nachladen</button>`}</div>
     ${man && h`<form class="bulk" data-form="bulk"><b id="bulk-n"></b><select name="what" style="width:auto" aria-label="Was ändern"><option value="price">Preis setzen auf Dias</option><option value="factor">Preis ändern auf % vom jetzigen</option><option value="show">Einblenden</option><option value="hide">Ausblenden</option></select><input name="val" type="number" min="0" aria-label="Wert"><button class="btn alt">Für alle ändern</button><span class="soft sm">Gilt für alles, was du gerade gefiltert hast. Gelber Strich: Preis noch nicht von dir geprüft.</span></form>`}
     <div class="grid" id="grid"></div><div id="mehr"></div></section></div>`;
 }
@@ -181,22 +190,23 @@ const fold = s => s.toLowerCase().replaceAll('ß', 'ss').normalize('NFD').replac
 function filtered() {
   if (order) return order;
   const q = fold(S.q.trim()).split(/\s+/).filter(Boolean);
-  order = [...S.items.values()].filter(i => live(i) && (!S.cat || i.category === S.cat) && (S.only !== 'open' || !i.checked) && (S.only !== 'hidden' || !i.visible) && (!q.length || (t => q.every(w => t.includes(w)))(fold(i.name + ' ' + i.icon.slice(0, 80).replaceAll('_', ' ') + ' ' + i.category))));
+  order = [...S.items.values()].filter(i => live(i) && (!S.cat || i.category === S.cat) && (S.only !== 'open' || !i.checked) && (S.only !== 'hidden' || !i.visible) && (S.only !== 'shown' || i.visible) && (!q.length || (t => q.every(w => t.includes(w)))(fold(i.name + ' ' + i.icon.slice(0, 80).replaceAll('_', ' ') + ' ' + i.category))));
   const rank = i => { const k = VAN.indexOf(i.category); return k < 0 ? 99 : k; };
   order.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
   if (q.length) { const n = q.join(' '), sc = i => { const f = fold(i.name); return f === n ? 0 : f.startsWith(n) ? 1 : f.includes(n) ? 2 : 3; }; order.sort((a, b) => sc(a) - sc(b)); }
+  if (S.view === 'manage' && S.sort) order.sort(S.sort === 'teuer' ? (a, b) => b.price - a.price : S.sort === 'billig' ? (a, b) => a.price - b.price : (a, b) => (b.changed || '').localeCompare(a.changed || ''));
   return order;
 }
 function tileHtml(i) {
   const out = i.stock === 0, man = S.view === 'manage';
-  return h`<article class="item ${!man && S.cart.has(i.id) ? 'drin' : ''} ${!i.visible ? 'weg' : ''} ${man && !i.checked ? 'offen' : ''}" data-id="${i.id}"><button class="slot" data-act="${man ? 'edit' : 'show'}" data-id="${i.id}" aria-label="${i.name} ansehen">${pic(i)}</button>
-    <div class="name">${i.name}<small>${per(i)}${i.stock != null ? out ? ', ausverkauft' : `, noch ${num(i.stock)}` : ''}</small></div>
+  return h`<article class="item ${!man && drin(i.id) ? 'drin' : ''} ${!i.visible ? 'weg' : ''} ${man && !i.checked ? 'offen' : ''}" data-id="${i.id}"><button class="slot" data-act="${man ? 'edit' : 'show'}" data-id="${i.id}" aria-label="${i.name} ansehen">${pic(i)}</button>
+    <div class="name">${i.name}<small>${per(i)}${i.stock != null ? out ? ', ausverkauft' : `, noch ${num(i.stock)}` : ''}</small>${man && i.changed && h`<small>Geändert: ${when(i.changed)}</small>`}</div>
     ${man ? h`<div class="pe">${DI}<input type="number" min="0" max="1000000" value="${i.price}" data-ch="price" data-id="${i.id}" aria-label="Preis in Dias für ${i.name}"><span class="soft sm">Dias</span></div><label class="c sm"><input type="checkbox" data-ch="vis" data-id="${i.id}" ${i.visible ? new Raw('checked') : ''}> Im Shop zeigen</label>`
-      : h`<div class="preis"><span>${dia(cost(i, 1))}</span><input class="menge" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" inputmode="numeric" placeholder="Menge" value="${S.cart.get(i.id) || ''}" data-ch="menge" data-id="${i.id}" aria-label="Wie viele ${i.name}?" ${out ? new Raw('disabled') : ''}></div>`}</article>`;
+      : h`<div class="preis"><span>${dia(cost(i, 1))}</span><input class="menge" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" inputmode="numeric" placeholder="Menge" value="${S.cart.get(String(i.id)) || ''}" data-ch="menge" data-id="${i.id}" aria-label="Wie viele ${i.name}?" ${out ? new Raw('disabled') : ''}></div>`}</article>`;
 }
 function fillGrid(reset) {
   const g = $('#grid'); if (!g) return; const l = filtered();
-  if (reset) { S.shown = 0; g.innerHTML = ''; }
+  if (reset) { S.shown = 0; g.innerHTML = ''; vorladen(l.slice(0, 700).map(i => i.icon)); }
   const part = l.slice(S.shown, S.shown + 90); S.shown += part.length;
   g.insertAdjacentHTML('beforeend', h`${part.map(tileHtml)}`.s); hydrate(g);
   const m = $('#mehr'); m.innerHTML = l.length ? '' : h`<p class="nix">Hier gibt es nichts. Such nach etwas anderem oder nimm eine andere Kategorie.</p>`.s;
@@ -212,10 +222,14 @@ function tile(id) {
 
 function openDlg(html) { dlg.innerHTML = html.s; if (!dlg.open) dlg.showModal(); hydrate(dlg); }
 const top = t => h`<div class="dlg-top"><h2>${t}</h2><button type="button" class="zu-x" data-act="close" aria-label="Schließen">×</button></div>`;
+let wahl = {};
+const eBtns = l => l.map(x => h`<div class="vz"><span>${x.n}<small>${dia(x.p)} ${x.max > 1 ? 'pro Stufe' : ''}</small></span><span class="stufen">${Array.from({ length: x.max }, (_, n) => h`<button type="button" data-act="ench" data-k="${x.k}" data-l="${n + 1}" aria-pressed="${String(wahl[x.k] === n + 1)}" aria-label="${x.n} ${ROM[n + 1]}">${x.max > 1 ? ROM[n + 1] : 'Ja'}</button>`)}</span></div>`);
 function showItem(i) {
+  wahl = {}; const vz = passt(i);
   openDlg(h`<form class="dlg" data-form="add" data-id="${i.id}">${top(i.name)}<div class="row" style="flex-wrap:nowrap;align-items:start;gap:1.2rem"><div class="slot" style="width:170px">${pic(i)}</div><div class="stack" style="gap:.4rem"><p class="soft">${i.category}</p><p>${dia(i.price)} ${per(i)}</p>${i.stock != null && h`<p>Noch ${num(i.stock)} auf Lager</p>`}</div></div>
-    <label class="f">${i.amount > 1 ? `Wie viele Pakete zu je ${num(i.amount)} Stück?` : 'Wie viele Stück?'}<input name="qty" type="number" inputmode="numeric" min="1" max="${Math.min(9999, i.stock ?? 9999)}" value="${S.cart.get(i.id) || ''}" placeholder="Zahl eingeben" required autofocus data-ch="sum" class="gross"></label>
-    <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${dia(cost(i, S.cart.get(i.id) || 1))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
+    <label class="f">${i.amount > 1 ? `Wie viele Pakete zu je ${num(i.amount)} Stück?` : 'Wie viele Stück?'}<input name="qty" type="number" inputmode="numeric" min="1" max="${Math.min(9999, i.stock ?? 9999)}" value="${S.cart.get(String(i.id)) || ''}" placeholder="Zahl eingeben" required autofocus data-ch="sum" class="gross"></label>
+    ${vz.length > 0 && h`<fieldset class="vzs"><legend>Verzauberungen (kosten extra pro Stück)</legend>${eBtns(vz)}</fieldset>`}
+    <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${dia(cost(i, S.cart.get(String(i.id)) || 1))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
 }
 function editItem(i) {
   const n = !i; i ||= { name: '', category: S.cat || 'Eigenes', icon: '', amount: 1, price: 1, visible: true };
@@ -237,33 +251,43 @@ async function shrink(file) {
 }
 
 /* ---------- Warenkorb & Kasse ---------- */
-const lines = () => [...S.cart].map(([id, q]) => [S.items.get(id), q]).filter(([i]) => i);
-const total = () => lines().reduce((a, [i, q]) => a + cost(i, q), 0);
+const lines = () => [...S.cart].map(([k, q]) => { const t = teile(k); return [S.items.get(t.id), q, k, t.e]; }).filter(([i]) => i);
+const total = () => lines().reduce((a, [i, q, , e]) => a + cost(i, q, e), 0);
 function cart() {
   ls.set('cart', [...S.cart]); const l = lines(), c = $('#cart');
   if (!l.length || !['shop'].includes(S.view)) { c.innerHTML = ''; return; }
   const sc = c.querySelector('.korb')?.scrollLeft;
-  c.innerHTML = h`<div class="cart-in"><div class="korb">${l.map(([i, q]) => h`<button class="stueck" data-act="checkout" title="${i.name}" aria-label="${q} mal ${i.name}"><span class="slot">${pic(i)}</span><b>${num(q * i.amount)}</b></button>`)}</div><div class="cart-sum">${dia(total())}</div><button class="btn" data-act="checkout">Zur Kasse</button></div>`.s;
+  c.innerHTML = h`<div class="cart-in"><div class="korb">${l.map(([i, q, , e]) => h`<button class="stueck ${e ? 'glanz' : ''}" data-act="checkout" title="${i.name}${e ? ': ' + eText(e) : ''}" aria-label="${q} mal ${i.name}"><span class="slot">${pic(i)}</span><b>${num(q * i.amount)}</b></button>`)}</div><div class="cart-sum">${dia(total())}</div><button class="btn" data-act="checkout">Zur Kasse</button></div>`.s;
   if (sc) c.querySelector('.korb').scrollLeft = sc; hydrate(c);
 }
-function menge(id, q) {
-  const i = S.items.get(id); q = Math.floor(q || 0);
+function menge(k, q) {
+  k = String(k); const i = S.items.get(teile(k).id); q = Math.floor(q || 0);
   if (q < 0 || q > 9999) throw new Error('Gib eine Zahl von 1 bis 9999 ein.');
   if (i.stock != null && q > i.stock) throw new Error(`Von "${i.name}" sind nur noch ${i.stock} da.`);
-  if (q && !S.cart.has(id) && S.cart.size >= 60) throw new Error('Dein Warenkorb ist voll. Bestell erst mal das hier.');
-  if (q) { S.cart.set(id, q); ton.play('pop'); } else S.cart.delete(id);
+  if (q && !S.cart.has(k) && S.cart.size >= 60) throw new Error('Dein Warenkorb ist voll. Bestell erst mal das hier.');
+  if (q) { S.cart.set(k, q); ton.play('pop'); } else S.cart.delete(k);
   cart();
 }
-const coLines = () => h`<table class="lines">${lines().map(([i, q]) => h`<tr><td><div class="slot">${pic(i)}</div></td><td>${i.name}<div class="soft sm">${dia(i.price)} ${per(i)}</div></td><td><input class="qty" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" value="${q}" data-ch="cq" data-id="${i.id}" aria-label="Menge ${i.name}, 0 zum Entfernen"></td><td>${dia(cost(i, q))}</td></tr>`)}</table>`;
+const coLines = () => h`<table class="lines">${lines().map(([i, q, k, e]) => h`<tr><td><div class="slot ${e ? 'glanz' : ''}">${pic(i)}</div></td><td>${i.name}${e && h`<div class="sm vz-text">${eText(e)}</div>`}<div class="soft sm">${dia(cost(i, 1, e))} ${per(i)}</div></td><td><input class="qty" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" value="${q}" data-ch="cq" data-k="${k}" aria-label="Menge ${i.name}, 0 zum Entfernen"></td><td>${dia(cost(i, q, e))}</td></tr>`)}</table>`;
+// "Das könnte dir auch gefallen": erst was dazu passt, dann Ähnliches aus der gleichen Kategorie
+const DAZU = [[/elytra/, ['minecraft:firework_rocket', 'minecraft:shulker_box', 'minecraft:totem_of_undying']], [/(^|:)(bow|crossbow)$/, ['minecraft:arrow', 'minecraft:shield']], [/_(sword|axe|helmet|chestplate|leggings|boots)$|mace|trident/, ['minecraft:shield', 'minecraft:totem_of_undying', 'minecraft:golden_apple', 'minecraft:enchanted_book']], [/_pickaxe$|_shovel$/, ['minecraft:torch', 'minecraft:shulker_box', 'sophisticatedbackpacks:backpack']], [/^create/, ['create:wrench', 'create:goggles', 'create:cogwheel', 'create:shaft', 'create:andesite_alloy']], [/^sophisticated/, ['sophisticatedbackpacks:magnet_upgrade', 'sophisticatedbackpacks:stack_upgrade_tier_1']], [/^farmersdelight/, ['farmersdelight:cooking_pot', 'farmersdelight:hamburger', 'minecraft:golden_carrot']], [/end_crystal|dragon|chorus/, ['minecraft:ender_pearl', 'minecraft:elytra', 'minecraft:shulker_box']], [/beacon|netherite/, ['minecraft:iron_block', 'minecraft:netherite_upgrade_smithing_template', 'minecraft:golden_apple']], [/./, ['minecraft:shulker_box', 'minecraft:firework_rocket', 'minecraft:golden_carrot', 'create:wrench']]];
+function tipps() {
+  const l = lines().map(x => x[0]), by = new Map([...S.items.values()].filter(i => i.visible && i.stock !== 0).map(i => [i.icon, i])), out = new Set();
+  for (const [re, ks] of DAZU.slice(0, -1)) if (l.some(i => re.test(i.icon))) for (const k of ks.slice(0, 2)) out.add(by.get(k));
+  for (const i of l) for (const x of [...by.values()].filter(x => x.category === i.category && Math.abs(x.id - i.id) < 4).slice(0, 2)) out.add(x);
+  for (const k of DAZU.at(-1)[1]) out.add(by.get(k));
+  return [...out].filter(i => i && !drin(i.id)).slice(0, 4);
+}
+const tippHtml = () => { const t = tipps(); return t.length ? h`<h3>Das könnte dir auch gefallen</h3><div class="tipps">${t.map(i => h`<button type="button" data-act="plus" data-id="${i.id}" aria-label="${i.name} dazulegen"><span class="slot">${pic(i)}</span><span class="tn">${i.name}</span>${dia(i.price)}</button>`)}</div>` : ''; };
+function coNeu() { $('#co-lines').innerHTML = coLines().s; $('#co-tipps').innerHTML = h`${tippHtml()}`.s; hydrate(dlg); coSum(); }
 function checkout() {
   if (!S.cart.size) return dlg.close();
   const s = S.st.settings;
-  openDlg(h`<form class="dlg" data-form="order">${top('Deine Bestellung')}<div id="co-lines">${coLines()}</div>
+  openDlg(h`<form class="dlg" data-form="order">${top('Deine Bestellung')}<div id="co-lines">${coLines()}</div><div id="co-tipps">${tippHtml()}</div>
     <fieldset><legend>Wie willst du es haben?</legend><label class="c"><input type="radio" name="delivery" value="abholung" checked data-ch="dv"> Ich hole es ab${s.pickup_place && ` (${s.pickup_place})`}</label><label class="c"><input type="radio" name="delivery" value="koordinaten" data-ch="dv"> Zu meinen Koordinaten liefern <span>+${dia(s.delivery_fee)}</span></label>
       <div class="two" id="co-xyz" hidden><label class="f">X<input name="x" inputmode="text" maxlength="9"></label><label class="f">Y<input name="y" maxlength="5" placeholder="egal"></label><label class="f">Z<input name="z" maxlength="9"></label><label class="f">Welt<select name="dim"><option>Overworld<option>Nether<option>End</select></label></div></fieldset>
-    <label class="f">Wann?<input name="wish" maxlength="60" list="wann" placeholder="So schnell wie möglich"><datalist id="wann"><option value="So schnell wie möglich"><option value="Heute Abend"><option value="Morgen"><option value="Am Wochenende"></datalist></label>
     <label class="f">Eigener Preisvorschlag in Dias (wenn du handeln willst)<input name="offer" type="number" min="0" placeholder="leer lassen für den normalen Preis"></label>
-    <label class="f">Nachricht<textarea name="note" maxlength="500"></textarea></label><p class="err" role="alert"></p>
+    <label class="f">Nachricht (wenn du willst)<textarea name="note" maxlength="500"></textarea></label><p class="err" role="alert"></p>
     <div class="row"><span style="font-size:1.4rem" id="co-sum">${dia(total())}</span><button class="btn push" ${s.is_open ? '' : new Raw('disabled')}>${s.is_open ? 'Bestellen' : 'Shop hat zu'}</button></div></form>`);
 }
 function coSum() { const f = dlg.querySelector('form'), k = f.delivery.value === 'koordinaten'; $('#co-xyz').hidden = !k; $('#co-sum').innerHTML = dia(total() + (k ? S.st.settings.delivery_fee : 0)).s; }
@@ -290,14 +314,16 @@ function detail(o) {
     ${o.status === 'storniert' ? h`<div class="stand"><b>Storniert</b></div>` : h`<div class="status s${at}"><ol>${steps.map((s, i) => h`<li class="${i < at || o.status === 'geliefert' ? 'fertig' : i === at ? 'jetzt' : ''}" ${i === at ? new Raw('aria-current="step"') : ''}><span class="slot">${pic({ icon: STEP[i] })}</span><b>${label({ ...o, status: s })}</b></li>`)}</ol>
       ${!done(o) && h`<p>Aktuelle Lieferzeit: <b>${o.eta || 'noch offen'}</b></p>`}</div>`}
     ${team() && o.status === 'neu' && o.offer == null && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="angenommen">Bestellung annehmen</button>`}
-    <table class="lines">${o.lines.map(l => h`<tr><td><div class="slot">${pic(S.items.get(l.item_id))}</div></td><td><b>${num(l.qty * l.amount)}×</b> ${l.name}</td><td>${dia(l.sum)}</td></tr>`)}
+    <table class="lines">${o.lines.map(l => h`<tr><td><div class="slot">${pic(S.items.get(l.item_id))}</div></td><td><b>${num(l.qty * l.amount)}×</b> ${l.name}${l.ench && h`<div class="sm vz-text">${l.ench}</div>`}</td><td>${dia(l.sum)}</td></tr>`)}
       ${o.fee > 0 && h`<tr><td></td><td>Lieferung zu Koordinaten</td><td>${dia(o.fee)}</td></tr>`}<tr class="sum"><td></td><td>${o.price !== o.list_price + o.fee ? h`Verhandelter Preis <span class="alt-preis">${num(o.list_price + o.fee)}</span>` : 'Zu zahlen'}</td><td>${dia(o.price)}</td></tr></table>
-    <dl class="info"><dt>Übergabe</dt><dd>${c ? `${c.dim}: X ${c.x}${c.y !== '' ? `, Y ${c.y}` : ''}, Z ${c.z}` : 'Abholen' + (S.st.settings.pickup_place ? ` (${S.st.settings.pickup_place})` : '')}</dd><dt>Wunschzeit</dt><dd>${o.wish_time || 'So schnell wie möglich'}</dd></dl>
+    <dl class="info"><dt>Übergabe</dt><dd>${c ? `${c.dim}: X ${c.x}${c.y !== '' ? `, Y ${c.y}` : ''}, Z ${c.z}` : 'Abholen' + (S.st.settings.pickup_place ? ` (${S.st.settings.pickup_place})` : '')}</dd>${o.wish_time && h`<dt>Wunschzeit</dt><dd>${o.wish_time}</dd>`}</dl>
     ${o.status === 'neu' && h`<div class="deal">${o.offer != null ? o.offer_by === me ? h`<p>Dein Vorschlag: ${dia(o.offer)} Jetzt ist ${me === 'shop' ? o.customer : 'der Shop'} dran.</p>` : h`<div class="row"><p>${o.offer_by === 'shop' ? 'Der Shop' : o.customer} schlägt vor: ${dia(o.offer)}</p><span class="row push"><button class="btn" data-act="deal" data-y="1" data-id="${o.id}" data-n="${o.offer}">Annehmen</button><button class="btn leer" data-act="deal" data-id="${o.id}" data-n="${o.offer}">Ablehnen</button></span></div>` : h`<p><b>Verhandeln:</b> Schlag einen anderen Gesamtpreis vor.</p>`}
       <form class="schreib" data-form="offer" data-id="${o.id}"><input type="number" min="0" name="n" id="offer-${o.id}" data-keep required placeholder="Dias" aria-label="Dein Vorschlag in Dias"><button class="btn alt">Vorschlagen</button></form></div>`}
     ${team() && !done(o) && h`<form class="schreib" data-form="eta" data-id="${o.id}"><input name="eta" id="eta-${o.id}" data-keep maxlength="60" placeholder="Lieferzeit, z. B. heute 19 Uhr" aria-label="Lieferzeit"><button class="btn alt">Zeit setzen</button></form>`}
+    ${!team() && o.status === 'unterwegs' && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="geliefert">${o.delivery === 'abholung' ? 'Ich habe es abgeholt' : 'Ist bei mir angekommen'}</button>`}
     ${!done(o) && (team() || o.status === 'neu') ? h`<div class="row">${team() && next && (o.status !== 'neu') && h`<button class="btn" data-act="status" data-id="${o.id}" data-s="${next[0]}">${next[1]}</button>`}<button class="btn leer push" data-act="status" data-id="${o.id}" data-s="storniert">Stornieren</button></div>` : ''}
-    <h3>Chat mit ${team() ? o.customer : 'dem Shop'}</h3><div class="chat">${o.messages.map((m, i) => { const a = o.messages[i - 1], same = a && !a.event && a.author === m.author; return m.event ? h`<p class="msg ev">${m.body}<small>${m.author}, ${when(m.at)}</small></p>` : h`<div class="msg ${m.side === me ? 'mein' : ''}">${!same && h`${kopf(m.author)}<b class="von">${m.author}</b>`}<span class="blase">${m.body}<small>${when(m.at).split(', ').pop()}</small></span></div>`; })}</div>
+    <h3>Chat mit ${team() ? o.customer : 'dem Shop'}</h3><div class="chat">${o.messages.map((m, i) => { const a = o.messages[i - 1], same = a && !a.event && a.author === m.author; return m.event ? h`<p class="msg ev">${m.body}<small>${m.author}, ${when(m.at)}</small></p>` : h`<div class="msg ${m.side === me ? 'mein' : ''}">${!same && h`${kopf(m.author)}<b class="von">${m.author}${m.side === 'shop' && h` <i class="team">${m.author === 'Duso_gamer' ? 'Owner' : 'Team'}</i>`}</b>`}<span class="blase">${m.body}<small>${when(m.at).split(', ').pop()}</small></span></div>`; })}${!o.messages.length && h`<p class="soft">Der Chat wurde einen Tag nach dem Abschluss gelöscht.</p>`}</div>
+    ${done(o) && o.messages.length > 0 && h`<p class="sm soft">Der Chat löscht sich einen Tag nach der letzten Nachricht.</p>`}
     <form class="schreib" data-form="msg" data-id="${o.id}"><input name="t" id="msg-${o.id}" data-keep maxlength="500" required placeholder="Nachricht schreiben" aria-label="Nachricht" autocomplete="off"><button class="btn">Senden</button></form></section>`;
 }
 async function openOrder(id) {
@@ -337,6 +363,14 @@ const A = {
   logout: async () => { await rpc('duso_logout', { p_token: S.token }).catch(() => {}); leave(); },
   cat: d => { S.cat = d.c; order = null; counts(); const s = $('.cats-m'); if (s) s.value = S.cat; fillGrid(true); scrollTo(0, 0); },
   show: d => showItem(S.items.get(+d.id)),
+  ench: d => {
+    const x = ench().find(e => e.k === d.k), l = +d.l;
+    if (wahl[x.k] === l) delete wahl[x.k]; else { for (const y of ench()) if (y.k !== x.k && y.x.some(g => x.x.includes(g))) delete wahl[y.k]; wahl[x.k] = l; }
+    for (const b of dlg.querySelectorAll('[data-act=ench]')) b.setAttribute('aria-pressed', String(wahl[b.dataset.k] === +b.dataset.l));
+    sumUp(dlg.querySelector('[name=qty]'));
+  },
+  plus: d => { menge(d.id, (S.cart.get(String(d.id)) || 0) + 1); coNeu(); tile(+d.id); },
+  enchants: () => openDlg(h`<form class="dlg" data-form="enchants">${top('Verzauberungen')}<p class="soft">Dias extra pro Stufe und Stück. Beispiel: Schärfe V kostet fünfmal den Preis.</p><div class="two">${ench().map(x => h`<label class="f">${x.n}${x.max > 1 ? ` (bis ${ROM[x.max]})` : ''}<input type="number" min="0" max="99999" required name="${x.k}" value="${x.p}"></label>`)}</div><p class="err" role="alert"></p><button class="btn">Speichern</button></form>`),
   close: () => dlg.close(), checkout: () => checkout(), edit: d => editItem(d.id && S.items.get(+d.id)),
   'del-item': d => sure(`"${S.items.get(+d.id).name}" wirklich löschen?`, 'Löschen', async () => { await call('item_delete', { p_id: +d.id }); await sync(); }),
   order: d => openOrder(d.id ? +d.id : null),
@@ -352,7 +386,8 @@ const F = {
   login: async f => { const r = await rpc('duso_login', { p_name: f.name, p_general: f.general, p_pass: null }); if (r.error) throw new Error(r.error); S.gate = { name: f.name.trim(), general: f.general }; ls.set('name', S.gate.name); gate(r.step === 'anfrage' ? 'request' : 'pass'); },
   login2: async f => { const g = S.gate, r = await rpc('duso_login', { p_name: g.name, p_general: g.general, p_pass: f.pass }); if (r.error) throw new Error(r.error); S.gate = null; await login(r.token, g.name); },
   request: async f => { await rpc('duso_request', { p_name: S.gate.name, p_note: f.note, p_general: S.gate.general }); S.gate = null; gate('login', 'Anfrage ist raus! Dein eigenes Passwort bekommst du von Duso_gamer.'); },
-  add: async (f, d) => { menge(+d.id, +f.qty); dlg.close(); tile(+d.id); },
+  enchants: async f => { await call('enchants', { p_prices: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +v])) }); dlg.close(); await sync(); toast('Gespeichert.'); },
+  add: async (f, d) => { menge(ckey(+d.id, wahl), +f.qty); dlg.close(); tile(+d.id); },
   item: async (f, d) => { await call('item_save', { p_item: { id: d.id ? +d.id : null, name: f.name, category: f.category, icon: editIcon, price: +f.price, amount: +f.amount, stock: f.stock === '' ? null : +f.stock, visible: !!f.visible } }); dlg.close(); await sync(); if (!d.id) { order = null; fillGrid(true); } toast('Gespeichert.'); },
   bulk: async f => {
     const ids = filtered().map(i => i.id), v = +f.val; if (!ids.length) return;
@@ -362,7 +397,7 @@ const F = {
     sure(`${t} bei ${num(ids.length)} Items?`, 'Ja, ändern', async () => { await patch(ids, p); order = null; fillGrid(true); toast(`${num(ids.length)} Items geändert.`); });
   },
   order: async f => {
-    const id = await call('order', { p_cart: [...S.cart].map(([id, qty]) => ({ id, qty })), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: f.wish, p_note: f.note, p_offer: f.offer === '' ? null : +f.offer });
+    const id = await call('order', { p_cart: [...S.cart].map(([k, qty]) => { const t = teile(k); return { id: t.id, qty, ench: t.e || {} }; }), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: '', p_note: f.note, p_offer: f.offer === '' ? null : +f.offer });
     S.cart.clear(); dlg.close(); S.view = 'orders'; await sync(); S.boardFilter = 'offen'; S.order = +id; paint(); scrollTo(0, 0); ton.play('bestellt'); regen(); toast('Bestellt! Schreib im Chat, wenn noch was ist.');
   },
   offer: async (f, d, el) => { await call('offer', { p_order: +d.id, p_amount: +f.n }); el.reset(); await sync(); },
@@ -374,13 +409,13 @@ const F = {
   settings: async f => { await call('settings', { p_set: { notice: f.notice, pickup_place: f.pickup_place, delivery_fee: +f.delivery_fee, is_open: S.st.settings.is_open } }); await sync(); toast('Gespeichert.'); },
 };
 async function login(token, name) { S.token = token; ls.set('token', token); ls.set('name', name.trim()); await enter(); }
-const sumUp = f => { const i = S.items.get(+f.form.dataset.id); $('#sum').innerHTML = dia(cost(i, Math.max(1, +f.value || 1))).s; };
+const sumUp = f => { const i = S.items.get(+f.form.dataset.id); $('#sum').innerHTML = dia(cost(i, Math.max(1, +f.value || 1), wahl)).s; };
 const C = {
   rolle: e => { e.form.querySelector('[data-nur-team]').hidden = e.value !== 'team'; },
-  menge: e => { const id = +e.dataset.id; try { menge(id, +e.value); } finally { e.value = S.cart.get(id) || ''; e.closest('.item').classList.toggle('drin', S.cart.has(id)); } },
-  cat: e => A.cat({ c: e.value }), only: e => { S.only = e.value; order = null; fillGrid(true); }, bf: e => { S.boardFilter = e.value; paint(); },
+  menge: e => { const id = +e.dataset.id; try { menge(id, +e.value); } finally { e.value = S.cart.get(String(id)) || ''; e.closest('.item').classList.toggle('drin', drin(id)); } },
+  cat: e => A.cat({ c: e.value }), only: e => { S.only = e.value; order = null; fillGrid(true); }, sort: e => { S.sort = e.value; order = null; fillGrid(true); }, bf: e => { S.boardFilter = e.value; paint(); },
   price: async e => { if (e.value === '' || !e.checkValidity()) throw new Error('Gib einen Preis ab 0 Dias ein.'); await patch([+e.dataset.id], { price: +e.value }); mark(e); }, vis: async e => patch([+e.dataset.id], { visible: e.checked }),
-  sum: sumUp, dv: coSum, cq: e => { const id = +e.dataset.id, q = Math.min(+e.max, Math.floor(+e.value || 0)); if (q > 0) S.cart.set(id, q); else S.cart.delete(id); cart(); if (!S.cart.size) return dlg.close(); $('#co-lines').innerHTML = coLines().s; hydrate(dlg); coSum(); },
+  sum: sumUp, dv: coSum, cq: e => { const id = e.dataset.k, q = Math.min(+e.max, Math.floor(+e.value || 0)); if (q > 0) S.cart.set(id, q); else S.cart.delete(id); cart(); if (!S.cart.size) return dlg.close(); coNeu(); },
   icon: e => { editIcon = e.value.trim(); dlg.querySelector('.err').textContent = ''; preview(editIcon); }, file: async e => { if (!e.files[0]) return; editIcon = await shrink(e.files[0]).catch(() => { throw new Error('Das Bild lässt sich nicht öffnen.'); }); preview(editIcon); },
 };
 // Nach dem Preisändern: gelben Strich weg, ohne das Feld unter den Fingern auszutauschen

@@ -24,6 +24,53 @@ create table if not exists shop.settings (
   items_rev     int not null default 1
 );
 insert into shop.settings (id) values (1) on conflict do nothing;
+-- Verzauberungen: k = Name im Spiel, max = höchste Stufe, p = Dias pro Stufe, on = passt auf welche Items, x = schließt sich gegenseitig aus
+alter table shop.settings add column if not exists enchants jsonb not null default '[]';
+update shop.settings set enchants = '[
+  {"k": "protection", "n": "Schutz", "max": 4, "p": 3, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
+  {"k": "fire_protection", "n": "Feuerschutz", "max": 4, "p": 2, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
+  {"k": "blast_protection", "n": "Explosionsschutz", "max": 4, "p": 2, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
+  {"k": "projectile_protection", "n": "Schusssicher", "max": 4, "p": 2, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
+  {"k": "thorns", "n": "Dornen", "max": 3, "p": 4, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": []},
+  {"k": "respiration", "n": "Atmung", "max": 3, "p": 3, "on": "(_helmet$)|:enchanted_book$", "x": []},
+  {"k": "aqua_affinity", "n": "Wasseraffinität", "max": 1, "p": 4, "on": "(_helmet$)|:enchanted_book$", "x": []},
+  {"k": "swift_sneak", "n": "Huschen", "max": 3, "p": 8, "on": "(_leggings$)|:enchanted_book$", "x": []},
+  {"k": "feather_falling", "n": "Federfall", "max": 4, "p": 3, "on": "(_boots$)|:enchanted_book$", "x": []},
+  {"k": "depth_strider", "n": "Wasserläufer", "max": 3, "p": 4, "on": "(_boots$)|:enchanted_book$", "x": ["boden"]},
+  {"k": "frost_walker", "n": "Eisläufer", "max": 2, "p": 6, "on": "(_boots$)|:enchanted_book$", "x": ["boden"]},
+  {"k": "soul_speed", "n": "Seelenläufer", "max": 3, "p": 6, "on": "(_boots$)|:enchanted_book$", "x": []},
+  {"k": "sharpness", "n": "Schärfe", "max": 5, "p": 3, "on": "(_(sword|axe)$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "smite", "n": "Bann", "max": 5, "p": 2, "on": "(_(sword|axe)$|:mace$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "bane_of_arthropods", "n": "Nemesis der Gliederfüßer", "max": 5, "p": 2, "on": "(_(sword|axe)$|:mace$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "looting", "n": "Plünderung", "max": 3, "p": 5, "on": "(_sword$)|:enchanted_book$", "x": []},
+  {"k": "fire_aspect", "n": "Verbrennung", "max": 2, "p": 5, "on": "(_sword$|:mace$)|:enchanted_book$", "x": []},
+  {"k": "knockback", "n": "Rückstoß", "max": 2, "p": 2, "on": "(_sword$)|:enchanted_book$", "x": []},
+  {"k": "sweeping_edge", "n": "Schwungkraft", "max": 3, "p": 3, "on": "(_sword$)|:enchanted_book$", "x": []},
+  {"k": "efficiency", "n": "Effizienz", "max": 5, "p": 3, "on": "(_(pickaxe|axe|shovel|hoe)$|:shears$)|:enchanted_book$", "x": []},
+  {"k": "fortune", "n": "Glück", "max": 3, "p": 6, "on": "(_(pickaxe|axe|shovel|hoe)$)|:enchanted_book$", "x": ["abbau"]},
+  {"k": "silk_touch", "n": "Behutsamkeit", "max": 1, "p": 12, "on": "(_(pickaxe|axe|shovel|hoe)$)|:enchanted_book$", "x": ["abbau"]},
+  {"k": "power", "n": "Stärke", "max": 5, "p": 3, "on": "(:bow$)|:enchanted_book$", "x": []},
+  {"k": "punch", "n": "Schlag", "max": 2, "p": 3, "on": "(:bow$)|:enchanted_book$", "x": []},
+  {"k": "flame", "n": "Flamme", "max": 1, "p": 6, "on": "(:bow$)|:enchanted_book$", "x": []},
+  {"k": "infinity", "n": "Unendlichkeit", "max": 1, "p": 12, "on": "(:bow$)|:enchanted_book$", "x": ["bogen"]},
+  {"k": "quick_charge", "n": "Schnellladen", "max": 3, "p": 3, "on": "(:crossbow$)|:enchanted_book$", "x": []},
+  {"k": "multishot", "n": "Mehrfachschuss", "max": 1, "p": 6, "on": "(:crossbow$)|:enchanted_book$", "x": ["armbrust"]},
+  {"k": "piercing", "n": "Durchschuss", "max": 4, "p": 2, "on": "(:crossbow$)|:enchanted_book$", "x": ["armbrust"]},
+  {"k": "loyalty", "n": "Treue", "max": 3, "p": 5, "on": "(:trident$)|:enchanted_book$", "x": ["treue"]},
+  {"k": "channeling", "n": "Entladung", "max": 1, "p": 12, "on": "(:trident$)|:enchanted_book$", "x": ["blitz"]},
+  {"k": "riptide", "n": "Sog", "max": 3, "p": 8, "on": "(:trident$)|:enchanted_book$", "x": ["treue", "blitz"]},
+  {"k": "impaling", "n": "Harpune", "max": 5, "p": 3, "on": "(:trident$)|:enchanted_book$", "x": []},
+  {"k": "density", "n": "Dichte", "max": 5, "p": 5, "on": "(:mace$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "breach", "n": "Durchbruch", "max": 4, "p": 5, "on": "(:mace$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "wind_burst", "n": "Windstoß", "max": 3, "p": 15, "on": "(:mace$)|:enchanted_book$", "x": []},
+  {"k": "luck_of_the_sea", "n": "Glück des Meeres", "max": 3, "p": 3, "on": "(:fishing_rod$)|:enchanted_book$", "x": []},
+  {"k": "lure", "n": "Köder", "max": 3, "p": 3, "on": "(:fishing_rod$)|:enchanted_book$", "x": []},
+  {"k": "unbreaking", "n": "Haltbarkeit", "max": 3, "p": 4, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": []},
+  {"k": "mending", "n": "Reparatur", "max": 1, "p": 20, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": ["bogen"]},
+  {"k": "binding_curse", "n": "Fluch der Bindung", "max": 1, "p": 2, "on": "(_(helmet|chestplate|leggings|boots)$|:elytra$)|:enchanted_book$", "x": []},
+  {"k": "vanishing_curse", "n": "Fluch des Verschwindens", "max": 1, "p": 2, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": []}
+]'
+ where id = 1 and enchants = '[]';
 
 create table if not exists shop.members (
   id          bigint generated always as identity primary key,
@@ -76,6 +123,7 @@ create table if not exists shop.items (
   rev       int not null default 1
 );
 create index if not exists items_rev on shop.items (rev);
+alter table shop.items add column if not exists changed_at timestamptz;  -- wann der Preis zuletzt von Hand geändert wurde
 
 create table if not exists shop.orders (
   id             bigint generated always as identity primary key,
@@ -205,6 +253,26 @@ end $$;
 create or replace function shop.side(p_me shop.members) returns text
 language sql immutable as $$ select case when p_me.role = 'kunde' then 'kunde' else 'shop' end $$;
 
+-- Rechnet gewünschte Verzauberungen aus, z. B. {"mending":1,"unbreaking":3}. Prüft Stufe, Item und Widersprüche.
+create or replace function shop.enchant(p_key text, p_want jsonb, out cost int, out label text)
+language plpgsql stable set search_path = shop, public as $$
+declare d jsonb; w record; l int; used text[] := '{}'; g text[]; n int := 0;
+begin
+  cost := 0; label := '';
+  if p_want is null or p_want = 'null' or p_want = '{}' then return; end if;
+  if jsonb_typeof(p_want) <> 'object' then raise exception 'Die Verzauberung passt nicht.'; end if;
+  for d in select e from settings s, jsonb_array_elements(s.enchants) with ordinality t(e, o) where s.id = 1 and p_want ? (e->>'k') order by o loop
+    if p_want->>(d->>'k') !~ '^[1-9]$' then raise exception 'Die Verzauberung passt nicht.'; end if;
+    l := (p_want->>(d->>'k'))::int; n := n + 1;
+    if l > (d->>'max')::int or coalesce(p_key, '') !~ (d->>'on') then raise exception '"%" geht bei diesem Item nicht.', d->>'n'; end if;
+    g := array(select jsonb_array_elements_text(d->'x'));
+    if g && used then raise exception '"%" passt nicht zu den anderen Verzauberungen.', d->>'n'; end if;
+    used := used || g; cost := cost + l * (d->>'p')::int;
+    label := label || case when label = '' then '' else ', ' end || (d->>'n') || case when (d->>'max')::int > 1 then ' ' || (array['I','II','III','IV','V'])[l] else '' end;
+  end loop;
+  if n <> (select count(*) from jsonb_object_keys(p_want)) then raise exception 'Diese Verzauberung gibt es nicht.'; end if;
+end $$;
+
 -- Jede Änderung am Sortiment bekommt eine neue Nummer, so laden alle nur das Geänderte nach
 create or replace function shop.bump() returns int
 language sql set search_path = shop, public as $$
@@ -317,7 +385,7 @@ begin
         case when i.gone or (not i.visible and not prices(m)) then jsonb_build_object('id', i.id, 'gone', true)
         else jsonb_strip_nulls(jsonb_build_object('id', i.id, 'name', i.name, 'category', i.category, 'icon', i.icon,
           'amount', i.amount, 'price', i.price, 'stock', i.stock,
-          'visible', i.visible, 'checked', i.checked)) end order by i.id) from items i
+          'visible', i.visible, 'checked', i.checked, 'changed', case when prices(m) then i.changed_at end)) end order by i.id) from items i
       where i.rev > p_since and (p_since > 0 or (not i.gone and (i.visible or prices(m))))), '[]'));
 end $$;
 
@@ -330,6 +398,8 @@ begin
     update members set last_seen = now() where id = m.id;
     -- Wer den Shop benutzt, bleibt eingeloggt
     update sessions set expires_at = now() + interval '1 year' where token_hash = hash_token(p_token);
+    -- Chats von fertigen Bestellungen verschwinden einen Tag nach der letzten Nachricht
+    delete from messages where order_id in (select id from orders where status in ('geliefert','storniert') and updated_at < now() - interval '1 day');
   end if;
   select jsonb_build_object(
     'me', jsonb_build_object('name', m.name, 'role', m.role, 'prices', prices(m)),
@@ -357,12 +427,12 @@ end $$;
 
 -- ---------- Bestellen, Chat, Verhandeln ----------
 
--- p_cart: [{"id":1,"qty":2}, ...]  Preise rechnet immer die Datenbank aus.
+-- p_cart: [{"id":1,"qty":2,"ench":{"mending":1}}, ...]  Preise rechnet immer die Datenbank aus.
 create or replace function public.duso_order(p_token text, p_cart jsonb, p_delivery text, p_coords jsonb,
   p_wish text, p_note text, p_offer int) returns bigint
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare m shop.members := me(p_token); s shop.settings; c record; i shop.items;
-        ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int;
+        ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int; v record; pr bigint;
 begin
   select * into s from settings;
   if not s.is_open then raise exception 'Der Shop hat gerade zu.'; end if;
@@ -372,8 +442,8 @@ begin
   if m.role = 'kunde' and (select count(*) from orders where member_id = m.id and status = 'neu') >= 10 then
     raise exception 'Du hast schon 10 offene Bestellungen. Warte, bis die bearbeitet sind.';
   end if;
-  for c in select (x->>'id')::bigint id, sum((x->>'qty')::int) qty, bool_and((x->>'qty')::int > 0) pos
-             from jsonb_array_elements(p_cart) x group by 1 order by 1 loop
+  for c in select (x->>'id')::bigint id, coalesce(nullif(x->'ench', 'null'), '{}') en, sum((x->>'qty')::int) qty, bool_and((x->>'qty')::int > 0) pos
+             from jsonb_array_elements(p_cart) x group by 1, 2 order by 1, 2 loop
     if not c.pos or c.qty > 9999 then raise exception 'Die Menge passt nicht.'; end if;
     select * into i from items where id = c.id and visible and not gone for update;
     if i.id is null then raise exception 'Ein Item gibt es nicht mehr. Nimm es aus dem Warenkorb.'; end if;
@@ -382,9 +452,11 @@ begin
       r := bump();
       update items set stock = stock - c.qty, rev = r where id = i.id;
     end if;
-    total := total + i.price::bigint * c.qty;
-    ls := ls || jsonb_build_object('item_id', i.id, 'name', i.name, 'amount', i.amount, 'price', i.price,
-      'qty', c.qty, 'sum', i.price::bigint * c.qty);
+    select * into v from enchant(coalesce(i.key, i.icon), c.en);
+    pr := i.price::bigint + v.cost::bigint * i.amount;
+    total := total + pr * c.qty;
+    ls := ls || jsonb_build_object('item_id', i.id, 'name', i.name, 'amount', i.amount, 'price', pr,
+      'qty', c.qty, 'sum', pr * c.qty, 'ench', v.label);
   end loop;
   if total > 100000000 then raise exception 'Das ist zu viel auf einmal.'; end if;
   if p_delivery = 'koordinaten' then
@@ -458,7 +530,8 @@ begin
     end if;
     perform restock(o.lines);
   else
-    if m.role = 'kunde' then raise exception 'Das darfst du nicht.'; end if;
+    -- Kunden dürfen nur bestätigen, dass sie ihre Sachen haben
+    if m.role = 'kunde' and not (o.status = 'unterwegs' and p_status = 'geliefert') then raise exception 'Das darfst du nicht.'; end if;
     if coalesce(array_position(steps, p_status), 0) <= array_position(steps, o.status) then
       raise exception 'Dieser Schritt geht hier nicht.';
     end if;
@@ -508,7 +581,7 @@ begin
     values (n, cat, ic, a, p, st, v, true, r) returning id into iid;
   else
     update items set name = n, category = cat, icon = ic, amount = a, price = p, stock = st,
-      visible = v, checked = true, rev = r where id = iid and not gone;
+      visible = v, checked = true, changed_at = case when price is distinct from p then now() else changed_at end, rev = r where id = iid and not gone;
     if not found then raise exception 'Das Item gibt es nicht mehr.'; end if;
   end if;
   return iid;
@@ -528,10 +601,21 @@ begin
     price = case when p is not null then p
                  when f is not null then least(1000000, greatest(1, round(price::numeric * f / 100)))
                  else price end,
-    checked = checked or p is not null
+    checked = checked or p is not null,
+    changed_at = case when p is not null or f is not null then now() else changed_at end
   where not gone and id in (select x::bigint from jsonb_array_elements_text(p_ids) x);
   get diagnostics c = row_count;
   return c;
+end $$;
+
+-- Dias pro Stufe für Verzauberungen ändern: {"mending":25, ...}
+create or replace function public.duso_enchants(p_token text, p_prices jsonb) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+begin
+  perform me_prices(p_token);
+  if exists (select 1 from jsonb_each_text(p_prices) x where x.value !~ '^\d{1,5}$') then raise exception 'Der Preis passt nicht.'; end if;
+  update settings set enchants = (select jsonb_agg(case when p_prices ? (e->>'k') then e || jsonb_build_object('p', (p_prices->>(e->>'k'))::int) else e end order by o)
+    from jsonb_array_elements(enchants) with ordinality t(e, o)) where id = 1;
 end $$;
 
 -- Katalog einlesen: [[key, name, kategorie, preis, sichtbar], ...]. Was schon da ist oder gelöscht wurde, bleibt wie es ist.

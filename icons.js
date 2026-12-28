@@ -45,6 +45,24 @@ const range = (url, off, len) => load(url, { headers: { Range: `bytes=${off}-${o
   if (r.status !== 206) throw new Error('Server kann keine Teilstücke'); return r;
 });
 
+// Viele kleine Dateien liegen in der Mod-Datei nah beieinander. Was gleichzeitig gebraucht wird, kommt in einem Rutsch.
+const queue = new Map();
+function piece(url, off, len) {
+  return new Promise((res, rej) => {
+    if (!queue.has(url)) { queue.set(url, []); setTimeout(() => flush(url), 25); }
+    queue.get(url).push({ off, end: off + len, res, rej });
+  });
+}
+function flush(url) {
+  const l = queue.get(url).sort((a, b) => a.off - b.off), groups = []; queue.delete(url);
+  for (const p of l) {
+    const g = groups[groups.length - 1];
+    if (g && p.off - g.end < 50000 && p.end - g.off < 1500000) { g.end = Math.max(g.end, p.end); g.l.push(p); } else groups.push({ off: p.off, end: p.end, l: [p] });
+  }
+  for (const g of groups) range(url, g.off, g.end - g.off).then(r => r.arrayBuffer())
+    .then(b => { for (const p of g.l) p.res(b.slice(p.off - g.off, p.end - g.off)); }, e => { for (const p of g.l) p.rej(e); });
+}
+
 // Manche Mods stecken als Datei in der Datei. Dann wird bis zur letzten gebrauchten Stelle entpackt.
 const nested = (i, s) => memo('nest' + i, async () => {
   const r = await range(s.url, s.nested[0], s.nested[1]);
@@ -63,7 +81,7 @@ const read = (ns, path) => memo(ns + ':' + path, async () => {
   for (const i of q.ns[ns] || []) {
     const e = (await index(i))[key]; if (!e) continue;
     const s = q.src[i];
-    const raw = s.nested ? (await nested(i, s)).slice(e[0], e[0] + e[1]) : await (await range(s.url, e[0], e[1])).arrayBuffer();
+    const raw = s.nested ? (await nested(i, s)).slice(e[0], e[0] + e[1]) : await piece(s.url, e[0], e[1]);
     return e[2] ? inflate(raw) : raw;
   }
   throw new Error('Nicht im Katalog: ' + key);
@@ -87,7 +105,9 @@ async function model(ref) {
   const [ns, p] = split(ref);
   if (ns === 'minecraft' && p.startsWith('builtin/')) return { textures: {}, flat: p === 'builtin/generated', special: p === 'builtin/entity' };
   let j;
-  try { j = JSON.parse(await text(ns, `models/${p}.json`)); }
+  // Alle Minecraft-Modelle stehen gesammelt in zwei Dateien
+  const all = ns === 'minecraft' && /^(item|block)\//.exec(p)?.[1];
+  try { j = all && (await memo('alle' + all, async () => (await load(`${VANILLA}models/${all}/_all.json`)).json()).catch(() => ({})))[p.slice(all.length + 1)] || JSON.parse(await text(ns, `models/${p}.json`)); }
   catch (e) { if (e instanceof SyntaxError) return { textures: {} }; throw e; }
   return resolve(j, ns === 'minecraft' && FLAT.has(p));
 }
@@ -138,10 +158,10 @@ function special(ns, id) {
     return e([box([0, 0, 0], [16, 8, 16], 0, 28, 64, 64), box([0, 4, 0], [16, 12, 16], 0, 0, 64, 64)], 'entity/shulker/shulker' + (m[1] ? '_' + m[1] : ''));
   if ((m = /^(.+)_bed$/.exec(id))) {
     const U = (a, b, c, d) => [a / 4, b / 4, c / 4, d / 4], half = (z, v) => ({ from: [0, 3, z], to: [16, 9, z + 16], faces: {
-      up: { uv: U(6, v + 6, 22, v + 22), texture: '#0', rotation: 180 }, west: { uv: U(0, v + 6, 6, v + 22), texture: '#0', rotation: 90 }, east: { uv: U(22, v + 6, 28, v + 22), texture: '#0', rotation: 270 },
+      up: { uv: U(6, v + 6, 22, v + 22), texture: '#0' }, west: { uv: U(0, v + 6, 6, v + 22), texture: '#0', rotation: 270 }, east: { uv: U(22, v + 6, 28, v + 22), texture: '#0', rotation: 90 },
       ...(v ? { south: { uv: U(22, v, 38, v + 6), texture: '#0' } } : { north: { uv: U(6, v, 22, v + 6), texture: '#0' } }) } });
     const leg = (x, z) => ({ from: [x, 0, z], to: [x + 3, 3, z + 3], faces: Object.fromEntries(['north', 'south', 'east', 'west'].map(k => [k, { uv: U(53, 3, 56, 6), texture: '#0' }])) });
-    return e([half(-8, 0), half(8, 22), leg(0, -8), leg(13, -8), leg(0, 21), leg(13, 21)], 'entity/bed/' + m[1], { rotation: [30, 160, 0], scale: [.5325, .5325, .5325], translation: [2, 3, 0] });
+    return e([half(-8, 0), half(8, 22), leg(0, -8), leg(13, -8), leg(0, 21), leg(13, 21)], 'entity/bed/' + m[1], { rotation: [30, 340, 0], scale: [.5325, .5325, .5325], translation: [2, 3, 0] });
   }
   const skull = { skeleton_skull: ['skeleton/skeleton', 32], wither_skeleton_skull: ['skeleton/wither_skeleton', 32], creeper_head: ['creeper/creeper', 32], zombie_head: ['zombie/zombie', 64], player_head: ['player/wide/steve', 64], piglin_head: ['piglin/piglin', 64], dragon_head: ['enderdragon/dragon', 256] }[id];
   if (skull && id === 'dragon_head') return e([box([0, 0, 0], [16, 16, 16], 112, 30, 256, 256), box([2, 0, -16], [12, 5, 16], 176, 44, 256, 256), box([2, 0, -16], [12, 4, 16], 176, 65, 256, 256)], 'entity/' + skull[0], { ...turned, scale: [.45, .45, .45], translation: [-2, 0, 0] });
@@ -311,24 +331,31 @@ async function render(key) {
 
 /* ---------- Anbindung an die Seite ---------- */
 const ready = new Map(), wait = [], jobs = new Map(); let busy = 0;
-function pump() { while (busy < 14 && wait.length) { const j = wait.pop(); busy++; j().finally(() => { busy--; pump(); }); } }
+const store = key => (/_bed$/.test(key) ? 'v3' : VERSION) + key;
+function pump() { while (busy < 40 && wait.length) { const j = wait.pop(); busy++; j().finally(() => { busy--; pump(); }); } }
 export function icon(key) {
   if (ready.has(key)) return Promise.resolve(ready.get(key));
-  if (!jobs.has(key)) jobs.set(key, new Promise((res, rej) => {
-    wait.push(async () => {
-      try {
-        let u = await kvGet(VERSION + key);
-        if (!u) { u = await render(key); kvSet(VERSION + key, u); }
-        ready.set(key, u); res(u);
-      } catch (e) { jobs.delete(key); rej(e); }
-    }); pump();
-  }));
+  if (!jobs.has(key)) jobs.set(key, kvGet(store(key)).then(u => u || new Promise((res, rej) => {
+    wait.push(() => render(key).then(u => { kvSet(store(key), u); res(u); }, rej)); pump();
+  })).then(u => { ready.set(key, u); jobs.delete(key); return u; }, e => { jobs.delete(key); throw e; }));
   return jobs.get(key);
+}
+// Malt in ruhigen Momenten schon die nächsten Bilder, damit sie beim Scrollen da sind
+let warm = 0;
+export async function vorladen(keys) {
+  const me = ++warm; await new Promise(r => setTimeout(r, 2500));
+  if (navigator.connection?.saveData) return;
+  for (let i = 0; i < keys.length; i += 12) {
+    while (me === warm && (busy || document.hidden)) await new Promise(r => setTimeout(r, 400));
+    if (me !== warm) return;
+    await Promise.allSettled(keys.slice(i, i + 12).filter(k => k && !direct(k) && !ready.has(k)).map(icon));
+    await new Promise(r => setTimeout(r, 60));
+  }
 }
 export const direct = s => /^(https:\/\/|data:image\/(png|webp|jpeg);base64,)/.test(s || '');
 export const cached = key => direct(key) ? key : ready.get(key);
 
-const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); fill(e.target); } }, { rootMargin: '250px' });
+const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); fill(e.target); } }, { rootMargin: '900px' });
 async function fill(img) {
   const k = img.dataset.icon;
   try { const u = await icon(k); if (img.dataset.icon === k) { img.src = u; img.classList.remove('leer'); } }
