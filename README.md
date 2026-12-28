@@ -40,7 +40,7 @@ Die Webseite liegt auf GitHub. Bestellungen, Leute und Preise liegen in einer ko
 - Supabase pausiert kostenlose Projekte, wenn etwa eine Woche keiner da war. Im Supabase-Dashboard weckst du es wieder auf.
 - Owner-Passwort vergessen? Im SQL Editor ausführen (vorher `NEUES-PASSWORT` ersetzen):
   `update shop.members set pass = extensions.crypt('NEUES-PASSWORT', extensions.gen_salt('bf', 8)) where is_owner;`
-- Item-Bilder lädt jeder Browser direkt von Modrinth und mcasset.cloud. In diesem Repo liegen keine Texturen von Mojang oder den Mods. Bei Create Aeronautics dauert es beim ersten Mal länger (etwa 25 MB).
+- Item-Bilder lädt jeder Browser direkt von Modrinth und mcasset.cloud. In diesem Repo liegen keine Texturen von Mojang. Einzige Ausnahme bei den Mods: `katalog/wasserraeder.zip` mit Bildern aus "Compressed Water Wheels" von Blucanillo (MIT-Lizenz, liegt in der ZIP). Alex's Delight und Stone Baked Pizza zeigen Bilder von ähnlichen Items. Bei Create Aeronautics dauert es beim ersten Mal länger (etwa 25 MB).
 - Spielerköpfe kommen von minotar.net (Ersatz: mineskin.eu). Dafür wird der Username dorthin geschickt.
 - Musik und Sounds erzeugt der Browser selbst.
 - Schriften: Pixelify Sans und Barlow (SIL Open Font License).

@@ -40,7 +40,9 @@ async function load(url, opt, tries = 3) {
 }
 const inflate = b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
 const sources = () => memo('src', async () => (await load('katalog/quellen.json')).json());
-const index = i => memo('ix' + i, async () => (await load(`katalog/bilder-${i}.json`)).json());
+// Die ersten 15 Quellen haben eine eigene Liste, die später dazugekommenen stehen zusammen in einer Datei
+const neue = () => memo('ixneu', async () => (await load('katalog/bilder-neu.json')).json());
+const index = i => i > 14 ? neue().then(n => n[i]) : memo('ix' + i, async () => (await load(`katalog/bilder-${i}.json`)).json());
 const range = (url, off, len) => load(url, { headers: { Range: `bytes=${off}-${off + len - 1}` } }).then(r => {
   if (r.status !== 206) throw new Error('Server kann keine Teilstücke'); return r;
 });
@@ -138,6 +140,18 @@ function box([x, y, z], [w, h, d], u, v, tw, th, t = '#0', upside = false) {
     up: { uv: upside ? f(u + d + w, v, u + d + 2 * w, v + d) : f(u + d, v, u + d + w, v + d), texture: t },
     down: { uv: upside ? f(u + d, v, u + d + w, v + d) : f(u + d + w, v, u + d + 2 * w, v + d), texture: t } } };
 }
+// Sonder-Items aus Alex's Mobs und Alex's Caves: aus wenigen Kästen nachgebaut
+const ENTITY = {
+  'alexsmobs:shield_of_the_deep': ['armor/shield_of_the_deep', [[[2, 2, 8], [12, 12, 1], 0, 11, 64, 64], [[5.5, 5.5, 6], [5, 5, 2], 0, 24, 64, 64]], { rotation: [15, 205, 5], scale: [1, 1, 1] }],
+  'alexsmobs:transmutation_table': ['entity/farseer/transmutation_table', [[[1, 0, 1], [14, 5, 14], 0, 0, 64, 64], [[5.5, 8, 5.5], [5, 5, 5], 0, 20, 64, 64]], { ...ISO, rotation: [30, 45, 0] }],
+  'alexscaves:beholder': ['entity/beholder', [[[6, 0, 6], [4, 4, 4], 20, 8, 64, 64], [[5.5, 5, 5.5], [5, 5, 5], 1, 1, 64, 64]]],
+  'alexscaves:galena_gauntlet': ['entity/galena_gauntlet', [[[3.5, 3, 3.5], [9, 10, 9], 27, 31, 128, 128]]],
+  'alexscaves:gobthumper': ['entity/gobthumper', [[[6, 0, 6], [4, 8, 4], 0, 12, 32, 32]]],
+  'alexscaves:raygun': ['entity/raygun/raygun', [[[5, 5, 5], [6, 6, 6], 24, 23, 64, 64]]],
+  'alexscaves:resistor_shield': ['entity/resistor_shield', [[[2, 1, 5], [6, 13, 6], 22, 65, 128, 128], [[8, 1, 5], [6, 13, 6], 54, 65, 128, 128]]],
+  'alexscaves:shot_gum': ['entity/shot_gum', [[[3.5, 4, 3.5], [9, 11, 9], 30, 2, 128, 128], [[6, 0, 2.5], [4, 4, 11], 41, 44, 128, 128]]],
+  'alexscaves:siren_light': ['entity/siren_light', [[[3, 0, 3], [10, 2, 10], 0, 0, 64, 64], [[6, 2, 6], [4, 6, 4], 0, 28, 64, 64], [[3, 8, 3], [10, 2, 10], 0, 0, 64, 64]]],
+};
 function special(ns, id) {
   if (ns === 'sophisticatedbackpacks' && /^(\w+_)?backpack$/.test(id)) {
     const t = id.replace(/_?backpack$/, '') || 'leather';
@@ -147,6 +161,8 @@ function special(ns, id) {
   if (flag) return { textures: { 0: 'entity/banner_base' }, gui: { rotation: [15, 25, 0], scale: [.5, .5, .5] }, elements: [
     { from: [-6, -14, 7], to: [-4, 16, 9], faces: Object.fromEntries(['north', 'south', 'east', 'west', 'up'].map(k => [k, { uv: [11, .5, 11.5, 11], texture: '#0' }])) },
     { from: [-4, 0, 7.5], to: [20, 16, 8.5], tint: DYE[flag[1]], faces: Object.fromEntries(['north', 'south', 'east', 'up', 'down'].map(k => [k, { uv: [.25, .25, 5.25, 10.25], texture: '#0' }])) }] };
+  const kasten = ENTITY[ns + ':' + id];
+  if (kasten) return { textures: { 0: `${ns}:${kasten[0]}` }, gui: kasten[2] || { ...ISO, rotation: [30, 45, 0], scale: [1, 1, 1] }, elements: kasten[1].map(b => box(...b)) };
   if (ns !== 'minecraft') return null;
   let m, turned = { ...ISO, rotation: [30, 45, 0] };
   const e = (elements, t, gui = turned) => ({ elements, textures: { 0: t }, gui });
@@ -197,6 +213,7 @@ function tint(ns, id, i) {
     if (/grass|fern/.test(id)) return 0x7cbd6b;
     return null;
   }
+  if (ns === 'create_dragons_plus' && /_dye_bucket$/.test(id)) return i === 0 ? DYE[id.replace('_dye_bucket', '')] : null;
   if (/leaves|vine|foliage/.test(id)) return 0x48b518; if (/grass|fern/.test(id)) return 0x7cbd6b;
   if (/backpack/.test(id)) return i === 0 ? 0xcc613a : i === 1 ? 0x622e1a : null;
   return null;
@@ -317,9 +334,18 @@ async function render2d(m, ns, id) {
 // Items, deren Bild in der Mod-Datei unter einem anderen Namen liegt
 const ANDERS = { spring_launcher_head: 'block/spring_launcher_head', };
 const FLACH = { lunch_basket: 'item/lunch_basket', altimeter: 'item/altimeter/altimeter', blackboard: 'block/blackboard' };
+const flachAus = (ns, s) => Object.fromEntries(s.split(' ').map(x => { const [a, b] = x.split('='); return [`${ns}:${a}`, `${ns}:${b || 'item/' + a}`]; }));
+const FLACH2 = { ...flachAus('alexsmobs', 'falconry_glove mysterious_worm shattered_dimensional_carver=item/dimensional_carver skelewag_sword stink_ray vine_lasso'),
+  ...flachAus('alexscaves', 'cave_map dreadbow extinction_spear frostmint_spear limestone_spear ortholance primitive_club sea_staff sugar_staff copper_valve=block/copper_valve'), ...flachAus('artifacts', 'umbrella=item/umbrella_gui') };
+// Mods, deren Bilder nicht weitergegeben werden dürfen: Hier steht ein ähnliches Item als Bild
+const ersatz = (ns, s) => Object.fromEntries(s.split(' ').map(x => { const [a, b] = x.split('='); return [`${ns}:${a}`, b]; }));
+const STATT = { ...ersatz('alexsdelight', 'acacia_blossom_soup=farmersdelight:pumpkin_soup bison_burger=farmersdelight:hamburger bison_mince=farmersdelight:minced_beef bison_patty=farmersdelight:beef_patty bunfungus_sandwich=farmersdelight:chicken_sandwich cooked_bison=minecraft:cooked_beef cooked_bunfungus=minecraft:cooked_rabbit cooked_bunfungus_drumstick=farmersdelight:cooked_chicken_cuts cooked_catfish_slice=farmersdelight:cooked_cod_slice cooked_centipede_leg=alexsmobs:centipede_leg cooked_kangaroo_shank=alexsmobs:cooked_kangaroo_meat cooked_loose_moose_rib=alexsmobs:cooked_moose_ribs gongylidia_bruschetta=farmersdelight:bacon_sandwich kangaroo_pasta=farmersdelight:pasta_with_meatballs kangaroo_shank=alexsmobs:kangaroo_meat kangaroo_stew=farmersdelight:beef_stew lobster_pasta=farmersdelight:squid_ink_pasta loose_moose_rib=alexsmobs:moose_ribs maggot_salad=farmersdelight:mixed_salad raw_bison=minecraft:beef raw_bunfungus=minecraft:rabbit raw_bunfungus_drumstick=farmersdelight:chicken_cuts raw_catfish_slice=farmersdelight:cod_slice'),
+  ...ersatz('katcraft_pizza', 'baking_stone=minecraft:smooth_stone_slab burnt_slice=minecraft:charcoal cheese_portion=farmersdelight_extended:fresh_cheese cheese_wheel=farmersdelight_extended:fresh_cheese raw_pizza=farmersdelight:wheat_dough slice=farmersdelight:apple_pie_slice'),
+  'someassemblyrequired:sandwich': 'farmersdelight:egg_sandwich', 'sophisticatedcore:xp_bucket': 'create_enchantment_industry:experience_bucket', 'sliceanddice:fertilizer_bucket': 'minecraft:milk_bucket' };
 async function render(key) {
+  if (STATT[key]) return render(STATT[key]);
   const [ns, id] = split(key), sup = ns === 'supplementaries';
-  let m = special(ns, id) || (sup && FLACH[id] && { flat: true, textures: { layer0: `${ns}:${FLACH[id]}` } }) || (sup && ANDERS[id] && await model(`${ns}:${ANDERS[id]}`)) || await model(`${ns}:item/${id}`);
+  let m = special(ns, id) || (FLACH2[key] && { flat: true, textures: { layer0: FLACH2[key] } }) || (key === 'create_connected:kinetic_battery' && await model(key.replace(':', ':item/') + '_level_0')) || (sup && FLACH[id] && { flat: true, textures: { layer0: `${ns}:${FLACH[id]}` } }) || (sup && ANDERS[id] && await model(`${ns}:${ANDERS[id]}`)) || await model(`${ns}:item/${id}`);
   if (m.over) m.children = await Promise.all(m.children.map(async c => { const x = await model(c.ref); return { ...x, textures: { ...x.textures, ...m.over } }; }));
   let px = m.flat || (!m.elements && !m.obj && !m.children) ? await render2d(m, ns, id) : await render3d(m, ns, id);
   if (!px) { const t = texOf(m, '#particle') || Object.values(m.textures).map(x => texOf(m, x)).find(Boolean); if (t) px = await render2d({ textures: { layer0: t } }, ns, id); }
