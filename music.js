@@ -65,12 +65,16 @@ export function zirpen(c = ac, ziel = gri, bis = c.currentTime + .6, b = aufnahm
     q.connect(g); g.connect(ziel); q.start(t, AB); q.stop(t + d); weiter = t + d - BLENDE;
   }
 }
-function tick() { if (nacht() !== dunkel) return music(); dunkel ? zirpen() : sched(); }
+// Grillen nur, wenn es Nacht ist und der Shop zu hat. Öffnet er, kommt sofort die Musik
+let auf = true;
+const stille = () => !auf && nacht();
+export function offen(b) { auf = !!b; if (ac && timer && stille() !== dunkel) music(); }
+function tick() { if (stille() !== dunkel) return music(); dunkel ? zirpen() : sched(); }
 function music() {
   clearInterval(timer); if (!ac) return;
   const go = V.musik > 0 && !document.hidden;
-  mus.gain.cancelScheduledValues(ac.currentTime); dunkel = nacht(); mus.gain.setTargetAtTime(go && !dunkel ? mv() : 0, ac.currentTime, go ? .8 : .12);
-  gri.gain.cancelScheduledValues(ac.currentTime); gri.gain.setTargetAtTime(go && dunkel ? mv() * 15 : 0, ac.currentTime, go ? 1.5 : .12);
+  mus.gain.cancelScheduledValues(ac.currentTime); dunkel = stille(); mus.gain.setTargetAtTime(go && !dunkel ? mv() : 0, ac.currentTime, go && !dunkel ? .25 : .12);
+  gri.gain.cancelScheduledValues(ac.currentTime); gri.gain.setTargetAtTime(go && dunkel ? mv() * 15 : 0, ac.currentTime, go && dunkel ? 1.5 : .12);
   if (go) { next = Math.max(next, ac.currentTime + .1); timer = setInterval(tick, 180); tick(); }
 }
 
