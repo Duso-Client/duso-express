@@ -196,11 +196,11 @@ function filtered() {
   return order;
 }
 function tileHtml(i) {
-  const out = i.stock === 0, man = S.view === 'manage';
-  return h`<article class="item ${!man && drin(i.id) ? 'drin' : ''} ${!i.visible ? 'weg' : ''} ${man && !i.checked ? 'offen' : ''}" data-id="${i.id}"><button class="slot" data-act="${man ? 'edit' : 'show'}" data-id="${i.id}" aria-label="${i.name} ansehen">${pic(i)}</button>
+  const out = i.stock === 0, man = S.view === 'manage', im = [...S.cart].reduce((a, [k, q]) => a + (teile(k).id === i.id ? q : 0), 0);
+  return h`<article class="item ${!man && drin(i.id) ? 'drin' : ''} ${!i.visible ? 'weg' : ''} ${man && !i.checked ? 'offen' : ''}" data-id="${i.id}" ${man ? '' : new Raw('data-act="show"')}><button class="slot" data-act="${man ? 'edit' : 'show'}" data-id="${i.id}" aria-label="${i.name} ansehen">${pic(i)}</button>
     <div class="name">${i.name}<small>${per(i)}${i.stock != null ? out ? ', ausverkauft' : `, noch ${num(i.stock)}` : ''}</small>${man && i.changed && h`<small>Geändert: ${when(i.changed)}</small>`}</div>
     ${man ? h`<div class="pe">${DI}<input type="number" min="0" max="1000000" value="${i.price}" data-ch="price" data-id="${i.id}" aria-label="Preis in Dias für ${i.name}"><span class="soft sm">Dias</span></div><label class="c sm"><input type="checkbox" data-ch="vis" data-id="${i.id}" ${i.visible ? new Raw('checked') : ''}> Im Shop zeigen</label>`
-      : h`<div class="preis"><span>${dia(cost(i, 1))}</span><input class="menge" type="number" min="0" max="${Math.min(9999, i.stock ?? 9999)}" inputmode="numeric" placeholder="Menge" value="${S.cart.get(String(i.id)) || ''}" data-ch="menge" data-id="${i.id}" aria-label="Wie viele ${i.name}?" ${out ? new Raw('disabled') : ''}></div>`}</article>`;
+      : h`<div class="preis"><span>${dia(cost(i, 1))}</span>${im > 0 && h`<span class="im-korb">${num(im)}× im Warenkorb</span>`}</div>`}</article>`;
 }
 function fillGrid(reset) {
   const g = $('#grid'); if (!g) return; const l = filtered();
@@ -227,8 +227,7 @@ function showItem(i) {
   openDlg(h`<form class="dlg" data-form="add" data-id="${i.id}">${top(i.name)}<div class="row" style="flex-wrap:nowrap;align-items:start;gap:1.2rem"><div class="slot" style="width:170px">${pic(i)}</div><div class="stack" style="gap:.4rem"><p class="soft">${i.category}</p><p>${dia(i.price)} ${per(i)}</p>${i.stock != null && h`<p>Noch ${num(i.stock)} auf Lager</p>`}</div></div>
     <fieldset class="wieviel"><legend>${i.amount > 1 ? `Wie viele Pakete zu je ${num(i.amount)} Stück?` : 'Wie viele Stück?'}</legend>
       <div class="fest">${[1, 16, 32, 64].map(x => h`<button type="button" data-act="setz" data-n="${x}" aria-pressed="${String(x === n)}" ${x > max ? new Raw('disabled') : ''}>${x}</button>`)}</div>
-      <div class="stell"><button type="button" data-act="mehr" data-n="-1" aria-label="Eins weniger">−</button><input name="qty" type="number" inputmode="numeric" min="1" max="${max}" value="${n}" required data-ch="sum" class="gross" aria-label="Eigene Zahl"><button type="button" data-act="mehr" data-n="1" aria-label="Eins mehr">+</button><button type="button" data-act="mehr" data-n="64" aria-label="64 mehr">+64</button></div>
-      <small class="soft">Oder tipp einfach deine eigene Zahl ein.</small></fieldset>
+      <div class="stell"><button type="button" data-act="mehr" data-n="-1" aria-label="Eins weniger">−</button><input name="qty" type="number" inputmode="numeric" min="1" max="${max}" value="${n}" required data-ch="sum" class="gross" aria-label="Eigene Zahl"><button type="button" data-act="mehr" data-n="1" aria-label="Eins mehr">+</button><button type="button" data-act="mehr" data-n="64" aria-label="64 mehr">+64</button></div></fieldset>
     ${vz.length > 0 && h`<fieldset class="vzs"><legend>Verzauberungen (kosten extra pro Stück)</legend>${eBtns(vz)}</fieldset>`}
     <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${dia(cost(i, n))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
   if (matchMedia('(pointer: fine)').matches) dlg.querySelector('[name=qty]').select();
@@ -429,11 +428,10 @@ const setQty = n => { const f = dlg.querySelector('[name=qty]'); f.value = Math.
 const sumUp = f => { const i = S.items.get(+f.form.dataset.id); for (const b of dlg.querySelectorAll('[data-act=setz]')) b.setAttribute('aria-pressed', String(b.dataset.n === f.value)); $('#sum').innerHTML = dia(cost(i, Math.max(1, +f.value || 1), wahl)).s; };
 const C = {
   rolle: e => { e.form.querySelector('[data-nur-team]').hidden = e.value !== 'team'; },
-  menge: e => { const id = +e.dataset.id; try { menge(id, +e.value); } finally { e.value = S.cart.get(String(id)) || ''; e.closest('.item').classList.toggle('drin', drin(id)); } },
   cat: e => A.cat({ c: e.value }), only: e => { S.only = e.value; order = null; fillGrid(true); }, sort: e => { S.sort = e.value; order = null; fillGrid(true); }, bf: e => { S.boardFilter = e.value; paint(); },
   price: async e => { if (e.value === '' || !e.checkValidity()) throw new Error('Gib einen Preis ab 0 Dias ein.'); await patch([+e.dataset.id], { price: +e.value }); mark(e); }, vis: async e => patch([+e.dataset.id], { visible: e.checked }),
   zeig: e => { for (const i of e.form.querySelectorAll('[name=pass]')) i.type = e.checked ? 'text' : 'password'; },
-  sum: sumUp, dv: coSum, tip: coSum, cq: e => { const id = e.dataset.k, q = Math.min(+e.max, Math.floor(+e.value || 0)); if (q > 0) S.cart.set(id, q); else S.cart.delete(id); cart(); if (!S.cart.size) return dlg.close(); coNeu(); },
+  sum: sumUp, dv: coSum, tip: coSum, cq: e => { const id = e.dataset.k, q = Math.min(+e.max, Math.floor(+e.value || 0)); if (q > 0) S.cart.set(id, q); else S.cart.delete(id); cart(); tile(teile(id).id); if (!S.cart.size) return dlg.close(); coNeu(); },
   icon: e => { editIcon = e.value.trim(); dlg.querySelector('.err').textContent = ''; preview(editIcon); }, file: async e => { if (!e.files[0]) return; editIcon = await shrink(e.files[0]).catch(() => { throw new Error('Das Bild lässt sich nicht öffnen.'); }); preview(editIcon); },
 };
 // Nach dem Preisändern: gelben Strich weg, ohne das Feld unter den Fingern auszutauschen
@@ -443,7 +441,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 document.addEventListener('submit', e => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); const o = f.querySelector('.err'); if (o) o.textContent = ''; run(f, () => F[f.dataset.form](Object.fromEntries(new FormData(f)), f.dataset, f)); });
 document.addEventListener('change', e => { const k = e.target.dataset.ch; if (k) run(null, () => C[k](e.target)); });
 let qT; document.addEventListener('input', e => { if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); scrollTo(0, 0); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); else if (e.target.dataset.ch === 'tip') coSum(); });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && ['price', 'menge'].includes(e.target.dataset?.ch)) e.target.blur(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.ch === 'price') e.target.blur(); });
 
 /* ---------- Los ---------- */
 (async () => {
