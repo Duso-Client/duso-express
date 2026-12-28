@@ -98,9 +98,7 @@ main { max-width: 1400px; margin: auto; padding: 1.5rem 1.25rem 9rem; }
 .preis { display: flex; align-items: center; justify-content: space-between; gap: .4rem; min-height: 40px; } .preis .dia { font-size: 1.2rem; }
 .item[data-act=show] { cursor: pointer; } .im-korb { color: var(--brass); font-weight: 600; font-size: .95rem; text-align: right; } .item.drin { box-shadow: inset 0 0 0 3px var(--brass); } .gross { font-size: 1.7rem; font-weight: 600 !important; padding: .7rem !important; text-align: center; }
 .item.weg > .slot img, .item.weg .name { opacity: .45; }
-.pe { display: flex; gap: .45rem; align-items: center; } .pe .di { width: 26px; height: 26px; } .pe input { min-width: 0; font-weight: 600 !important; font-size: 1.15rem; }
-.offen::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--brass); }
-.bulk { background: var(--card); padding: .8rem 1rem; margin-bottom: 1rem; display: flex; gap: .7rem; flex-wrap: wrap; align-items: center; } .bulk input[name=val] { width: 96px; }
+.pe { display: flex; gap: .45rem; align-items: center; } .pe .di { width: 26px; height: 26px; } .pe input { min-width: 0; flex: 1; padding-inline: .6rem; font-weight: 600 !important; font-size: 1.15rem; }
 .nix { padding: 3rem 1rem; text-align: center; color: var(--soft); }
 
 /* Warenkorb */
