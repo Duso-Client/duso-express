@@ -18,7 +18,7 @@ create table if not exists shop.settings (
   shop_name     text not null default 'Duso Express',
   notice        text not null default '',
   pickup_place  text not null default '',
-  delivery_fee  int  not null default 3 check (delivery_fee >= 0),
+  delivery_fee  int  not null default 5 check (delivery_fee >= 0),
   is_open       boolean not null default true,
   general_pass  text,
   items_rev     int not null default 1
@@ -147,6 +147,12 @@ create table if not exists shop.orders (
   shop_seen      timestamptz not null default 'epoch'
 );
 create index if not exists orders_member on shop.orders (member_id);
+alter table shop.orders add column if not exists tip int not null default 0 check (tip between 0 and 1000000);  -- Trinkgeld, kommt zum Preis dazu
+alter table shop.orders add column if not exists done_at timestamptz;  -- wann sie angekommen ist (für die Statistik)
+update shop.orders set done_at = updated_at where status = 'geliefert' and done_at is null;
+-- Lieferung zu Koordinaten kostet fest 5 Dias
+alter table shop.settings alter column delivery_fee set default 5;
+update shop.settings set delivery_fee = 5 where id = 1;
 
 create table if not exists shop.messages (
   id        bigint generated always as identity primary key,
@@ -165,6 +171,7 @@ drop function if exists public.duso_setup(text, text);
 drop function if exists public.duso_member_save(text, bigint, text, text, boolean, text);
 drop function if exists public.duso_settings(text, jsonb, text);
 drop function if exists public.duso_login(text, text);
+drop function if exists public.duso_order(text, jsonb, text, jsonb, text, text, int);
 drop function if exists public.duso_request(text, text);
 drop function if exists public.duso_request_answer(text, bigint, boolean);
 
@@ -389,6 +396,28 @@ begin
       where i.rev > p_since and (p_since > 0 or (not i.gone and (i.visible or prices(m))))), '[]'));
 end $$;
 
+-- Einnahmen aus fertigen Bestellungen, Woche ab Montag nach deutscher Zeit. Sieht nur der Owner.
+create or replace function shop.stats() returns jsonb
+language sql stable set search_path = shop, extensions, public as $$
+  with g as (select (price + tip)::bigint d, tip, customer, lines, (coalesce(done_at, updated_at) at time zone 'Europe/Berlin')::date tag
+               from orders where status = 'geliefert'),
+       h as (select (now() at time zone 'Europe/Berlin')::date heute)
+  select jsonb_build_object(
+    'heute', coalesce((select sum(d) from g, h where tag = heute), 0),
+    'monat', coalesce((select sum(d) from g, h where tag >= date_trunc('month', heute::timestamp)::date), 0),
+    'gesamt', coalesce((select sum(d) from g), 0),
+    'anzahl', (select count(*) from g),
+    'tip', coalesce((select sum(tip) from g), 0),
+    'wochen', (select jsonb_agg(jsonb_build_object('ab', w.ab, 'd', coalesce(x.d, 0), 'n', coalesce(x.n, 0)) order by w.ab)
+        from h, lateral (select (date_trunc('week', heute::timestamp) - k * interval '7 days')::date ab from generate_series(0, 7) k) w
+        left join lateral (select sum(d) d, count(*) n from g where tag >= w.ab and tag < w.ab + 7) x on true),
+    'items', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'qty', t.q) order by t.q desc, t.name) from (
+        select (l->>'item_id')::bigint id, l->>'name' as name, sum((l->>'qty')::bigint * (l->>'amount')::bigint) q
+          from g, jsonb_array_elements(g.lines) l group by 1, 2 order by 3 desc, 2 limit 5) t), '[]'),
+    'kunden', coalesce((select jsonb_agg(jsonb_build_object('name', t.customer, 'd', t.d) order by t.d desc, t.customer) from (
+        select customer, sum(d) d from g group by 1 order by 2 desc, 1 limit 3) t), '[]'))
+$$;
+
 -- Alles außer dem Sortiment. p_hash = letzter bekannter Stand; ist nichts neu, kommt nur {"same":true}.
 create or replace function public.duso_state(p_token text, p_hash text default '') returns jsonb
 language plpgsql security definer set search_path = shop, extensions, public as $$
@@ -398,8 +427,8 @@ begin
     update members set last_seen = now() where id = m.id;
     -- Wer den Shop benutzt, bleibt eingeloggt
     update sessions set expires_at = now() + interval '1 year' where token_hash = hash_token(p_token);
-    -- Chats von fertigen Bestellungen verschwinden einen Tag nach der letzten Nachricht
-    delete from messages where order_id in (select id from orders where status in ('geliefert','storniert') and updated_at < now() - interval '1 day');
+    -- Chats von fertigen Bestellungen verschwinden 3 Tage nach der letzten Nachricht
+    delete from messages where order_id in (select id from orders where status in ('geliefert','storniert') and updated_at < now() - interval '3 days');
   end if;
   select jsonb_build_object(
     'me', jsonb_build_object('name', m.name, 'role', m.role, 'prices', prices(m)),
@@ -418,7 +447,8 @@ begin
       'members', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'role', role, 'active', active,
           'owner', is_owner, 'can_price', can_price, 'has_pass', pass is not null, 'pass', case when not is_owner then pass_text end, 'last_seen', date_trunc('hour', last_seen), 'is_me', id = m.id)
           order by not is_owner, role <> 'chef', role <> 'team', lower(name)) from members),
-      'requests', coalesce((select jsonb_agg(to_jsonb(q) order by q.id) from requests q), '[]'));
+      'requests', coalesce((select jsonb_agg(to_jsonb(q) order by q.id) from requests q), '[]'),
+      'stats', stats());
   end if;
   h := md5(r::text);
   if h = p_hash then return '{"same":true}'; end if;
@@ -429,7 +459,7 @@ end $$;
 
 -- p_cart: [{"id":1,"qty":2,"ench":{"mending":1}}, ...]  Preise rechnet immer die Datenbank aus.
 create or replace function public.duso_order(p_token text, p_cart jsonb, p_delivery text, p_coords jsonb,
-  p_wish text, p_note text, p_offer int) returns bigint
+  p_wish text, p_note text, p_offer int, p_tip int default 0) returns bigint
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare m shop.members := me(p_token); s shop.settings; c record; i shop.items;
         ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int; v record; pr bigint;
@@ -469,9 +499,10 @@ begin
     co := jsonb_build_object('x', p_coords->>'x', 'y', coalesce(p_coords->>'y', ''), 'z', p_coords->>'z', 'dim', p_coords->>'dim');
   end if;
   if p_offer is not null and p_offer not between 0 and 100000000 then raise exception 'Das Angebot passt nicht.'; end if;
-  insert into orders (member_id, customer, lines, list_price, fee, price, offer, offer_by, delivery, coords, wish_time)
+  if coalesce(p_tip, 0) not between 0 and 1000000 then raise exception 'Das Trinkgeld passt nicht.'; end if;
+  insert into orders (member_id, customer, lines, list_price, fee, price, offer, offer_by, delivery, coords, wish_time, tip)
   values (m.id, m.name, ls, total, f, total + f, p_offer, case when p_offer is not null then 'kunde' end,
-          p_delivery, co, left(btrim(coalesce(p_wish, '')), 60)) returning id into oid;
+          p_delivery, co, left(btrim(coalesce(p_wish, '')), 60), coalesce(p_tip, 0)) returning id into oid;
   perform say(oid, 'kunde', m.name, 'Bestellung aufgegeben', true);
   if p_offer is not null then perform say(oid, 'kunde', m.name, 'Preisvorschlag: ' || p_offer || ' Dias', true); end if;
   if btrim(coalesce(p_note, '')) <> '' then perform say(oid, 'kunde', m.name, left(btrim(p_note), 500), false); end if;
@@ -537,7 +568,7 @@ begin
     end if;
     if o.offer is not null then raise exception 'Klärt zuerst den offenen Preisvorschlag.'; end if;
   end if;
-  update orders set status = p_status, offer = null, offer_by = null where id = o.id;
+  update orders set status = p_status, offer = null, offer_by = null, done_at = case when p_status = 'geliefert' then now() end where id = o.id;
   perform say(o.id, side(m), m.name, case p_status
     when 'angenommen' then 'Bestellung angenommen'
     when 'unterwegs' then case o.delivery when 'abholung' then 'Liegt zur Abholung bereit' else 'Wird gerade versendet' end
@@ -703,13 +734,11 @@ end $$;
 
 create or replace function public.duso_settings(p_token text, p_set jsonb) returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
-declare f int := (p_set->>'delivery_fee')::int;
 begin
   perform me(p_token, array['chef']);
-  if f is null or f not between 0 and 100000 then raise exception 'Die Liefergebühr passt nicht.'; end if;
   update settings set notice = left(btrim(coalesce(p_set->>'notice', '')), 300),
     pickup_place = left(btrim(coalesce(p_set->>'pickup_place', '')), 120),
-    delivery_fee = f, is_open = coalesce((p_set->>'is_open')::boolean, true)
+    is_open = coalesce((p_set->>'is_open')::boolean, true)
     where id = 1;
 end $$;
 
