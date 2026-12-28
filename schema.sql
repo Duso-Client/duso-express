@@ -1,0 +1,642 @@
+-- ============================================================
+--  DUSO EXPRESS – Datenbank für Supabase
+--  Alles kopieren, in Supabase unter "SQL Editor" einfügen, "Run".
+--  Mehrfach ausführen ist ok, deine Daten bleiben erhalten.
+--
+--  Sicherheit: Alle Tabellen liegen im privaten Schema "shop".
+--  Von außen erreichbar sind nur die duso_...-Funktionen, und die
+--  prüfen bei jedem Aufruf, wer da ist und was die Person darf.
+-- ============================================================
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+create schema if not exists shop;
+revoke all on schema shop from public;
+
+create table if not exists shop.settings (
+  id            int primary key default 1 check (id = 1),
+  shop_name     text not null default 'Duso Express',
+  notice        text not null default '',
+  pickup_place  text not null default '',
+  delivery_fee  int  not null default 3 check (delivery_fee >= 0),
+  is_open       boolean not null default true,
+  general_pass  text,
+  items_rev     int not null default 1
+);
+insert into shop.settings (id) values (1) on conflict do nothing;
+
+create table if not exists shop.members (
+  id          bigint generated always as identity primary key,
+  name        text not null,
+  role        text not null default 'kunde' check (role in ('kunde','team','chef')),
+  pass        text,
+  active      boolean not null default true,
+  is_owner    boolean not null default false,
+  created_at  timestamptz not null default now(),
+  last_seen   timestamptz
+);
+alter table shop.members add column if not exists can_price boolean not null default false;  -- darf Preise und Items ändern
+-- Vergebenes Passwort im Klartext, damit der Owner nachsehen kann, wer welches hat.
+-- Bekommt nur der Owner zu sehen. Das Owner-Passwort selbst steht hier nie.
+alter table shop.members add column if not exists pass_text text;
+create unique index if not exists members_name on shop.members (lower(name));
+
+create table if not exists shop.sessions (
+  token_hash  text primary key,
+  member_id   bigint not null references shop.members on delete cascade,
+  expires_at  timestamptz not null default now() + interval '1 year'
+);
+alter table shop.sessions alter column expires_at set default now() + interval '1 year';
+
+create table if not exists shop.login_fails (
+  name  text not null,
+  at    timestamptz not null default now()
+);
+
+create table if not exists shop.requests (
+  id          bigint generated always as identity primary key,
+  name        text not null,
+  note        text not null default '',
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists requests_name on shop.requests (lower(name));
+
+create table if not exists shop.items (
+  id        bigint generated always as identity primary key,
+  key       text unique,                      -- z. B. create:cogwheel, leer bei eigenen Items
+  name      text not null,
+  category  text not null,
+  icon      text not null default '',
+  amount    int not null default 1 check (amount between 1 and 100000),
+  price     int not null default 1 check (price between 0 and 1000000),
+  stock     int check (stock >= 0),
+  visible   boolean not null default true,
+  checked   boolean not null default false,   -- hat der Chef den Preis selbst gesetzt?
+  gone      boolean not null default false,
+  rev       int not null default 1
+);
+create index if not exists items_rev on shop.items (rev);
+
+create table if not exists shop.orders (
+  id             bigint generated always as identity primary key,
+  member_id      bigint references shop.members on delete set null,
+  customer       text not null,
+  lines          jsonb not null,
+  list_price     int not null,
+  fee            int not null default 0,
+  price          int not null,
+  offer          int,
+  offer_by       text check (offer_by in ('kunde','shop')),
+  delivery       text not null check (delivery in ('abholung','koordinaten')),
+  coords         jsonb,
+  wish_time      text not null default '',
+  eta            text not null default '',
+  status         text not null default 'neu'
+                 check (status in ('neu','angenommen','unterwegs','geliefert','storniert')),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  customer_seen  timestamptz not null default now(),
+  shop_seen      timestamptz not null default 'epoch'
+);
+create index if not exists orders_member on shop.orders (member_id);
+
+create table if not exists shop.messages (
+  id        bigint generated always as identity primary key,
+  order_id  bigint not null references shop.orders on delete cascade,
+  side      text not null check (side in ('kunde','shop')),
+  author    text not null,
+  body      text not null,
+  is_event  boolean not null default false,
+  at        timestamptz not null default clock_timestamp()
+);
+create index if not exists messages_order on shop.messages (order_id);
+
+-- Alte Fassungen von Funktionen aufräumen (falls die Datenbank schon mal eingerichtet wurde)
+drop function if exists public.duso_setup(text, text, text);
+drop function if exists public.duso_setup(text, text);
+drop function if exists public.duso_member_save(text, bigint, text, text, boolean, text);
+drop function if exists public.duso_settings(text, jsonb, text);
+drop function if exists public.duso_login(text, text);
+drop function if exists public.duso_request(text, text);
+drop function if exists public.duso_request_answer(text, bigint, boolean);
+
+-- ---------- interne Helfer (von außen nicht aufrufbar) ----------
+
+create or replace function shop.hash_token(t text) returns text
+language sql immutable set search_path = shop, extensions, public as $$
+  select encode(digest(t, 'sha256'), 'hex')
+$$;
+
+create or replace function shop.me(p_token text, p_roles text[] default array['kunde','team','chef'])
+returns shop.members language plpgsql set search_path = shop, extensions, public as $$
+declare m shop.members;
+begin
+  select mm.* into m from sessions s join members mm on mm.id = s.member_id
+   where s.token_hash = hash_token(coalesce(p_token, '')) and s.expires_at > now() and mm.active;
+  if m.id is null then raise exception 'SESSION'; end if;
+  if not m.role = any (p_roles) then raise exception 'Das darfst du nicht.'; end if;
+  return m;
+end $$;
+
+-- Wer das Sortiment ändern darf: der Owner und Team-Leute, denen er es erlaubt hat
+create or replace function shop.prices(m shop.members) returns boolean
+language sql immutable as $$ select m.role = 'chef' or (m.role = 'team' and m.can_price) $$;
+
+create or replace function shop.me_prices(p_token text) returns shop.members
+language plpgsql set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token);
+begin
+  if not prices(m) then raise exception 'Das darfst du nicht.'; end if;
+  return m;
+end $$;
+
+create or replace function shop.new_session(p_member bigint) returns text
+language plpgsql set search_path = shop, extensions, public as $$
+declare t text := encode(gen_random_bytes(32), 'hex');
+begin
+  delete from sessions where expires_at < now();
+  insert into sessions (token_hash, member_id) values (hash_token(t), p_member);
+  return t;
+end $$;
+
+create or replace function shop.check_name(p_name text) returns text
+language plpgsql immutable as $$
+declare n text := btrim(coalesce(p_name, ''));
+begin
+  if n !~ '^[A-Za-z0-9_.-]{2,20}$' then
+    raise exception 'Der Username braucht 2 bis 20 Zeichen: Buchstaben, Zahlen, _ - oder Punkt.';
+  end if;
+  return n;
+end $$;
+
+-- p_min: Mindestlänge. bcrypt beachtet nur 72 Bytes, darum die Obergrenze.
+create or replace function shop.hash_pass(p_pass text, p_min int) returns text
+language plpgsql set search_path = shop, extensions, public as $$
+begin
+  if length(coalesce(p_pass, '')) < p_min then
+    raise exception 'Das Passwort braucht mindestens % Zeichen.', p_min;
+  end if;
+  if octet_length(p_pass) > 72 then raise exception 'Das Passwort ist zu lang.'; end if;
+  return crypt(p_pass, gen_salt('bf', 8));
+end $$;
+
+create or replace function shop.say(p_order bigint, p_side text, p_author text, p_body text, p_event boolean)
+returns void language sql set search_path = shop, public as $$
+  insert into messages (order_id, side, author, body, is_event)
+  values (p_order, p_side, p_author, p_body, p_event);
+  update orders set updated_at = clock_timestamp(),
+    customer_seen = case when p_side = 'kunde' then clock_timestamp() else customer_seen end,
+    shop_seen     = case when p_side = 'shop'  then clock_timestamp() else shop_seen end
+  where id = p_order;
+$$;
+
+-- Holt und sperrt eine Bestellung, wenn die Person sie sehen darf
+create or replace function shop.get_order(p_me shop.members, p_id bigint) returns shop.orders
+language plpgsql set search_path = shop, public as $$
+declare o shop.orders;
+begin
+  select * into o from orders where id = p_id for update;
+  if o.id is null or (p_me.role = 'kunde' and o.member_id is distinct from p_me.id) then
+    raise exception 'Diese Bestellung gibt es nicht.';
+  end if;
+  return o;
+end $$;
+
+create or replace function shop.side(p_me shop.members) returns text
+language sql immutable as $$ select case when p_me.role = 'kunde' then 'kunde' else 'shop' end $$;
+
+-- Jede Änderung am Sortiment bekommt eine neue Nummer, so laden alle nur das Geänderte nach
+create or replace function shop.bump() returns int
+language sql set search_path = shop, public as $$
+  update settings set items_rev = items_rev + 1 returning items_rev
+$$;
+
+create or replace function shop.restock(p_lines jsonb) returns void
+language plpgsql set search_path = shop, public as $$
+declare r int := bump();
+begin
+  update items i set stock = i.stock + l.qty, rev = r
+    from (select (x->>'item_id')::bigint id, (x->>'qty')::int qty from jsonb_array_elements(p_lines) x) l
+   where i.id = l.id and i.stock is not null;
+end $$;
+
+-- ---------- Rein kommen ----------
+
+create or replace function public.duso_info() returns jsonb
+language sql security definer set search_path = shop, public as $$
+  select jsonb_build_object('shop_name', shop_name,
+    'setup', not exists (select 1 from members where role = 'chef')) from settings
+$$;
+
+-- Geht genau einmal: Der Owner wird angelegt. Er heißt immer Duso_gamer.
+-- Das allgemeine Passwort für Freunde ist immer "Duso Express".
+create or replace function public.duso_setup(p_pass text) returns jsonb
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare mid bigint;
+begin
+  perform 1 from settings for update;
+  if exists (select 1 from members where role = 'chef') then
+    raise exception 'Der Shop ist schon eingerichtet.';
+  end if;
+  insert into members (name, role, is_owner, pass) values ('Duso_gamer', 'chef', true, hash_pass(p_pass, 8)) returning id into mid;
+  update settings set general_pass = hash_pass('Duso Express', 4);
+  return jsonb_build_object('token', new_session(mid));
+end $$;
+
+-- Fehler kommen hier als Ergebnis zurück statt als Exception,
+-- sonst würde der Fehlversuch-Zähler mit zurückgerollt.
+-- Schritt 1: Username + Shop-Passwort (p_pass null). Schritt 2: dazu das eigene Passwort.
+-- Wer nicht auf der Liste steht, kommt nach Schritt 1 zur Anfrage.
+create or replace function public.duso_login(p_name text, p_general text, p_pass text) returns jsonb
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare n text := lower(btrim(coalesce(p_name, ''))); m shop.members; g text;
+begin
+  delete from login_fails where at < now() - interval '10 minutes';
+  if (select count(*) from login_fails where name = left(n, 40)) >= 10 then
+    return jsonb_build_object('error', 'Zu viele Versuche. Warte 10 Minuten.');
+  end if;
+  select general_pass into g from settings;
+  if g is null or octet_length(coalesce(p_general, '')) > 72 or crypt(coalesce(p_general, ''), g) <> g then
+    insert into login_fails (name) values (left(n, 40));
+    return jsonb_build_object('error', 'Das Shop-Passwort stimmt nicht.');
+  end if;
+  select * into m from members where lower(name) = n;
+  if m.id is null then
+    perform check_name(p_name);
+    return jsonb_build_object('step', 'anfrage');
+  end if;
+  if not m.active then return jsonb_build_object('error', 'Du bist gesperrt. Frag Duso_gamer.'); end if;
+  if m.pass is null then
+    return jsonb_build_object('error', 'Du hast noch kein eigenes Passwort. Frag Duso_gamer.');
+  end if;
+  if p_pass is null then return jsonb_build_object('step', 'passwort'); end if;
+  if octet_length(p_pass) > 72 or crypt(p_pass, m.pass) <> m.pass then
+    insert into login_fails (name) values (left(n, 40));
+    return jsonb_build_object('error', 'Dein eigenes Passwort stimmt nicht.');
+  end if;
+  delete from login_fails where name = n;
+  return jsonb_build_object('token', new_session(m.id));
+end $$;
+
+create or replace function public.duso_request(p_name text, p_note text, p_general text) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare n text := check_name(p_name);
+begin
+  if not exists (select 1 from settings where octet_length(coalesce(p_general, '')) <= 72
+      and crypt(coalesce(p_general, ''), general_pass) = general_pass) then
+    raise exception 'Das Shop-Passwort stimmt nicht.';
+  end if;
+  if lower(n) = 'duso_gamer' then raise exception 'Dieser Name gehört dem Owner.'; end if;
+  if exists (select 1 from members where lower(name) = lower(n)) then
+    raise exception 'Du stehst schon auf der Liste. Log dich einfach ein.';
+  end if;
+  if exists (select 1 from requests where lower(name) = lower(n)) then
+    raise exception 'Deine Anfrage ist schon da. Warte, bis der Chef dich reinlässt.';
+  end if;
+  if (select count(*) from requests) >= 50 then
+    raise exception 'Gerade sind zu viele Anfragen offen. Versuch es später nochmal.';
+  end if;
+  insert into requests (name, note) values (n, left(btrim(coalesce(p_note, '')), 200));
+end $$;
+
+create or replace function public.duso_logout(p_token text) returns void
+language sql security definer set search_path = shop, extensions, public as $$
+  delete from sessions where token_hash = hash_token(coalesce(p_token, ''))
+$$;
+
+-- ---------- Lesen ----------
+
+-- Liefert alles, was sich seit p_since geändert hat. Versteckte Items sieht nur, wer das Sortiment ändern darf.
+create or replace function public.duso_items(p_token text, p_since int default 0) returns jsonb
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token);
+begin
+  return jsonb_build_object(
+    'rev', (select items_rev from settings),
+    'items', coalesce((select jsonb_agg(
+        case when i.gone or (not i.visible and not prices(m)) then jsonb_build_object('id', i.id, 'gone', true)
+        else jsonb_strip_nulls(jsonb_build_object('id', i.id, 'name', i.name, 'category', i.category, 'icon', i.icon,
+          'amount', i.amount, 'price', i.price, 'stock', i.stock,
+          'visible', i.visible, 'checked', i.checked)) end order by i.id) from items i
+      where i.rev > p_since and (p_since > 0 or (not i.gone and (i.visible or prices(m))))), '[]'));
+end $$;
+
+-- Alles außer dem Sortiment. p_hash = letzter bekannter Stand; ist nichts neu, kommt nur {"same":true}.
+create or replace function public.duso_state(p_token text, p_hash text default '') returns jsonb
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token); r jsonb; h text;
+begin
+  if m.last_seen is null or m.last_seen < now() - interval '1 minute' then
+    update members set last_seen = now() where id = m.id;
+    -- Wer den Shop benutzt, bleibt eingeloggt
+    update sessions set expires_at = now() + interval '1 year' where token_hash = hash_token(p_token);
+  end if;
+  select jsonb_build_object(
+    'me', jsonb_build_object('name', m.name, 'role', m.role, 'prices', prices(m)),
+    'settings', to_jsonb(s) - 'general_pass' - 'id' || jsonb_build_object('has_general', s.general_pass is not null),
+    'orders', coalesce((select jsonb_agg(
+        to_jsonb(o) - 'member_id' - 'customer_seen' - 'shop_seen' || jsonb_build_object(
+          'unread', exists (select 1 from messages x where x.order_id = o.id and x.side <> side(m)
+              and x.at > case when m.role = 'kunde' then o.customer_seen else o.shop_seen end),
+          'messages', (select coalesce(jsonb_agg(jsonb_build_object('side', x.side, 'author', x.author,
+              'body', x.body, 'event', x.is_event, 'at', x.at) order by x.id), '[]') from messages x where x.order_id = o.id)
+        ) order by o.id desc)
+      from (select * from orders where m.role <> 'kunde' or member_id = m.id order by id desc limit 200) o), '[]')
+  ) into r from settings s;
+  if m.role = 'chef' then
+    r := r || jsonb_build_object(
+      'members', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'role', role, 'active', active,
+          'owner', is_owner, 'can_price', can_price, 'has_pass', pass is not null, 'pass', case when not is_owner then pass_text end, 'last_seen', date_trunc('hour', last_seen), 'is_me', id = m.id)
+          order by not is_owner, role <> 'chef', role <> 'team', lower(name)) from members),
+      'requests', coalesce((select jsonb_agg(to_jsonb(q) order by q.id) from requests q), '[]'));
+  end if;
+  h := md5(r::text);
+  if h = p_hash then return '{"same":true}'; end if;
+  return r || jsonb_build_object('hash', h);
+end $$;
+
+-- ---------- Bestellen, Chat, Verhandeln ----------
+
+-- p_cart: [{"id":1,"qty":2}, ...]  Preise rechnet immer die Datenbank aus.
+create or replace function public.duso_order(p_token text, p_cart jsonb, p_delivery text, p_coords jsonb,
+  p_wish text, p_note text, p_offer int) returns bigint
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token); s shop.settings; c record; i shop.items;
+        ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int;
+begin
+  select * into s from settings;
+  if not s.is_open then raise exception 'Der Shop hat gerade zu.'; end if;
+  if jsonb_typeof(p_cart) is distinct from 'array' or jsonb_array_length(p_cart) not between 1 and 60 then
+    raise exception 'Dein Warenkorb ist leer oder zu voll.';
+  end if;
+  if m.role = 'kunde' and (select count(*) from orders where member_id = m.id and status = 'neu') >= 10 then
+    raise exception 'Du hast schon 10 offene Bestellungen. Warte, bis die bearbeitet sind.';
+  end if;
+  for c in select (x->>'id')::bigint id, sum((x->>'qty')::int) qty, bool_and((x->>'qty')::int > 0) pos
+             from jsonb_array_elements(p_cart) x group by 1 order by 1 loop
+    if not c.pos or c.qty > 9999 then raise exception 'Die Menge passt nicht.'; end if;
+    select * into i from items where id = c.id and visible and not gone for update;
+    if i.id is null then raise exception 'Ein Item gibt es nicht mehr. Nimm es aus dem Warenkorb.'; end if;
+    if i.stock is not null then
+      if i.stock < c.qty then raise exception 'Von "%" sind nur noch % da.', i.name, i.stock; end if;
+      r := bump();
+      update items set stock = stock - c.qty, rev = r where id = i.id;
+    end if;
+    total := total + i.price::bigint * c.qty;
+    ls := ls || jsonb_build_object('item_id', i.id, 'name', i.name, 'amount', i.amount, 'price', i.price,
+      'qty', c.qty, 'sum', i.price::bigint * c.qty);
+  end loop;
+  if total > 100000000 then raise exception 'Das ist zu viel auf einmal.'; end if;
+  if p_delivery = 'koordinaten' then
+    f := s.delivery_fee;
+    if coalesce(p_coords->>'x', '') !~ '^-?\d{1,8}$' or coalesce(p_coords->>'z', '') !~ '^-?\d{1,8}$'
+       or coalesce(p_coords->>'y', '') !~ '^(-?\d{1,4})?$'
+       or coalesce(p_coords->>'dim', '') not in ('Overworld', 'Nether', 'End') then
+      raise exception 'Trag deine Koordinaten als Zahlen ein (X und Z müssen sein).';
+    end if;
+    co := jsonb_build_object('x', p_coords->>'x', 'y', coalesce(p_coords->>'y', ''), 'z', p_coords->>'z', 'dim', p_coords->>'dim');
+  end if;
+  if p_offer is not null and p_offer not between 0 and 100000000 then raise exception 'Das Angebot passt nicht.'; end if;
+  insert into orders (member_id, customer, lines, list_price, fee, price, offer, offer_by, delivery, coords, wish_time)
+  values (m.id, m.name, ls, total, f, total + f, p_offer, case when p_offer is not null then 'kunde' end,
+          p_delivery, co, left(btrim(coalesce(p_wish, '')), 60)) returning id into oid;
+  perform say(oid, 'kunde', m.name, 'Bestellung aufgegeben', true);
+  if p_offer is not null then perform say(oid, 'kunde', m.name, 'Preisvorschlag: ' || p_offer || ' Dias', true); end if;
+  if btrim(coalesce(p_note, '')) <> '' then perform say(oid, 'kunde', m.name, left(btrim(p_note), 500), false); end if;
+  return oid;
+end $$;
+
+create or replace function public.duso_message(p_token text, p_order bigint, p_body text) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
+begin
+  if btrim(coalesce(p_body, '')) = '' then raise exception 'Schreib erst was rein.'; end if;
+  if (select count(*) from messages where order_id = o.id) >= 500 then raise exception 'Dieser Chat ist voll.'; end if;
+  perform say(o.id, side(m), m.name, left(btrim(p_body), 500), false);
+end $$;
+
+create or replace function public.duso_seen(p_token text, p_order bigint) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
+begin
+  if m.role = 'kunde' then update orders set customer_seen = clock_timestamp() where id = o.id;
+  else update orders set shop_seen = clock_timestamp() where id = o.id; end if;
+end $$;
+
+create or replace function public.duso_offer(p_token text, p_order bigint, p_amount int) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
+begin
+  if o.status <> 'neu' then raise exception 'Der Preis steht schon fest.'; end if;
+  if p_amount is null or p_amount not between 0 and 100000000 then raise exception 'Gib eine Zahl an Dias ein.'; end if;
+  update orders set offer = p_amount, offer_by = side(m) where id = o.id;
+  perform say(o.id, side(m), m.name, 'Preisvorschlag: ' || p_amount || ' Dias', true);
+end $$;
+
+-- p_amount ist der Betrag, den die Person gesehen hat. Wurde er inzwischen geändert, gilt das Ja nicht.
+create or replace function public.duso_answer(p_token text, p_order bigint, p_amount int, p_yes boolean) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
+begin
+  if o.status <> 'neu' or o.offer is null then raise exception 'Hier ist kein Vorschlag mehr offen.'; end if;
+  if o.offer_by = side(m) then raise exception 'Auf deinen eigenen Vorschlag muss die andere Seite antworten.'; end if;
+  if o.offer is distinct from p_amount then raise exception 'Der Vorschlag wurde gerade geändert. Schau nochmal.'; end if;
+  update orders set price = case when p_yes then offer else price end, offer = null, offer_by = null where id = o.id;
+  perform say(o.id, side(m), m.name,
+    case when p_yes then 'Deal! Neuer Preis: ' || p_amount || ' Dias' else p_amount || ' Dias abgelehnt' end, true);
+end $$;
+
+create or replace function public.duso_status(p_token text, p_order bigint, p_status text) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
+        steps text[] := array['neu','angenommen','unterwegs','geliefert'];
+begin
+  if o.status in ('geliefert','storniert') then raise exception 'Diese Bestellung ist schon abgeschlossen.'; end if;
+  if p_status = 'storniert' then
+    if m.role = 'kunde' and o.status <> 'neu' then
+      raise exception 'Schon angenommen. Schreib in den Chat, wenn du stornieren willst.';
+    end if;
+    perform restock(o.lines);
+  else
+    if m.role = 'kunde' then raise exception 'Das darfst du nicht.'; end if;
+    if coalesce(array_position(steps, p_status), 0) <= array_position(steps, o.status) then
+      raise exception 'Dieser Schritt geht hier nicht.';
+    end if;
+    if o.offer is not null then raise exception 'Klärt zuerst den offenen Preisvorschlag.'; end if;
+  end if;
+  update orders set status = p_status, offer = null, offer_by = null where id = o.id;
+  perform say(o.id, side(m), m.name, case p_status
+    when 'angenommen' then 'Bestellung angenommen'
+    when 'unterwegs' then case o.delivery when 'abholung' then 'Liegt zur Abholung bereit' else 'Wird gerade versendet' end
+    when 'geliefert' then case o.delivery when 'abholung' then 'Abgeholt' else 'Ist angekommen' end
+    else 'Bestellung storniert' end, true);
+end $$;
+
+create or replace function public.duso_eta(p_token text, p_order bigint, p_eta text) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token, array['team','chef']); o shop.orders := get_order(m, p_order);
+        e text := left(btrim(coalesce(p_eta, '')), 60);
+begin
+  if o.status in ('geliefert','storniert') then raise exception 'Diese Bestellung ist schon abgeschlossen.'; end if;
+  update orders set eta = e where id = o.id;
+  perform say(o.id, 'shop', m.name, case when e = '' then 'Lieferzeit wieder offen' else 'Lieferzeit: ' || e end, true);
+end $$;
+
+-- ---------- Sortiment (Owner und Team mit Erlaubnis), danach: nur Owner ----------
+
+create or replace function public.duso_item_save(p_token text, p_item jsonb) returns bigint
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me_prices(p_token); iid bigint := (p_item->>'id')::bigint;
+        n text := left(btrim(coalesce(p_item->>'name', '')), 60);
+        cat text := left(btrim(coalesce(p_item->>'category', '')), 40);
+        ic text := btrim(coalesce(p_item->>'icon', ''));
+        a int := (p_item->>'amount')::int; p int := (p_item->>'price')::int; st int := (p_item->>'stock')::int;
+        v boolean := coalesce((p_item->>'visible')::boolean, true);
+        r int;
+begin
+  if n = '' or cat = '' then raise exception 'Name und Kategorie müssen ausgefüllt sein.'; end if;
+  if a is null or a not between 1 and 100000 then raise exception 'Die Stückzahl passt nicht.'; end if;
+  if p is null or p not between 0 and 1000000 then raise exception 'Der Preis passt nicht.'; end if;
+  if st < 0 then raise exception 'Der Lagerstand passt nicht.'; end if;
+  if ic <> '' and ic !~ '^(https://|data:image/(png|webp|jpeg);base64,|[a-z0-9_.-]+:[a-z0-9_/.-]+$)' then
+    raise exception 'Das Bild passt nicht.';
+  end if;
+  if length(ic) > 90000 then raise exception 'Das Bild ist zu groß.'; end if;
+  r := bump();
+  if iid is null then
+    insert into items (name, category, icon, amount, price, stock, visible, checked, rev)
+    values (n, cat, ic, a, p, st, v, true, r) returning id into iid;
+  else
+    update items set name = n, category = cat, icon = ic, amount = a, price = p, stock = st,
+      visible = v, checked = true, rev = r where id = iid and not gone;
+    if not found then raise exception 'Das Item gibt es nicht mehr.'; end if;
+  end if;
+  return iid;
+end $$;
+
+-- Mehrere Items auf einmal ändern. p_patch darf enthalten: price, visible, factor (Prozent vom Preis)
+create or replace function public.duso_items_patch(p_token text, p_ids jsonb, p_patch jsonb) returns int
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare r int; c int; p int := (p_patch->>'price')::int;
+        v boolean := (p_patch->>'visible')::boolean; f int := (p_patch->>'factor')::int;
+begin
+  perform me_prices(p_token);
+  if p not between 0 and 1000000 then raise exception 'Der Preis passt nicht.'; end if;
+  if f not between 1 and 10000 then raise exception 'Der Wert passt nicht.'; end if;
+  r := bump();
+  update items set rev = r, visible = coalesce(v, visible),
+    price = case when p is not null then p
+                 when f is not null then least(1000000, greatest(1, round(price::numeric * f / 100)))
+                 else price end,
+    checked = checked or p is not null
+  where not gone and id in (select x::bigint from jsonb_array_elements_text(p_ids) x);
+  get diagnostics c = row_count;
+  return c;
+end $$;
+
+-- Katalog einlesen: [[key, name, kategorie, preis, sichtbar], ...]. Was schon da ist oder gelöscht wurde, bleibt wie es ist.
+create or replace function public.duso_import(p_token text, p_rows jsonb) returns int
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare r int; c int;
+begin
+  perform me_prices(p_token);
+  r := bump();
+  insert into items (key, icon, name, category, price, visible, rev)
+  select x->>0, x->>0, left(x->>1, 60), left(x->>2, 40), (x->>3)::int, (x->>4) = '1', r
+    from jsonb_array_elements(p_rows) with ordinality t(x, n)
+   where x->>0 ~ '^[a-z0-9_.-]+:[a-z0-9_/.-]+$' order by n
+  on conflict (key) do nothing;
+  get diagnostics c = row_count;
+  return c;
+end $$;
+
+create or replace function public.duso_item_delete(p_token text, p_id bigint) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare r int;
+begin
+  perform me_prices(p_token);
+  r := bump();
+  update items set gone = true, rev = r where id = p_id;
+end $$;
+
+-- p_pass: null = nicht ändern, sonst neues Passwort. Jeder braucht ein eigenes.
+create or replace function public.duso_member_save(p_token text, p_id bigint, p_name text, p_role text,
+  p_active boolean, p_pass text, p_can_price boolean) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token, array['chef']); n text := check_name(p_name); old shop.members; h text;
+begin
+  if exists (select 1 from members where lower(name) = lower(n) and id is distinct from p_id) then
+    raise exception '% steht schon auf der Liste.', n;
+  end if;
+  if p_id is not null then
+    select * into old from members where id = p_id for update;
+    if old.id is null then raise exception 'Diese Person gibt es nicht mehr.'; end if;
+    if old.is_owner and old.id <> m.id then raise exception 'Den Owner kann nur er selbst ändern.'; end if;
+    if old.id = m.id and (p_role <> 'chef' or not p_active) then
+      raise exception 'Du kannst dich nicht selbst rauswerfen.';
+    end if;
+  end if;
+  if p_role not in ('kunde','team') and not coalesce(old.is_owner, false) then raise exception 'Diese Rolle gibt es nicht.'; end if;
+  if p_pass is null then
+    if p_id is null or (old.pass is null and p_active) then raise exception 'Gib der Person ein eigenes Passwort.'; end if;
+    if p_role = 'team' and old.role <> 'team' and length(coalesce(old.pass_text, '')) < 8 then
+      raise exception 'Leute im Team brauchen ein Passwort mit mindestens 8 Zeichen.';
+    end if;
+    h := old.pass;
+  else
+    if lower(btrim(p_pass)) = 'duso express' then raise exception 'Nimm ein anderes Passwort. Duso Express kennen alle.'; end if;
+    if btrim(p_pass) <> p_pass then raise exception 'Das Passwort darf nicht mit einem Leerzeichen anfangen oder aufhören.'; end if;
+    h := hash_pass(p_pass, case when p_role = 'kunde' then 4 else 8 end);
+  end if;
+  if p_id is null then
+    insert into members (name, role, active, pass, pass_text, can_price)
+    values (n, p_role, p_active, h, p_pass, p_role = 'team' and coalesce(p_can_price, false));
+    delete from requests where lower(name) = lower(n);
+  else
+    update members set name = n, role = p_role, active = p_active, pass = h,
+      pass_text = case when is_owner then null else coalesce(p_pass, pass_text) end,
+      can_price = p_role = 'team' and coalesce(p_can_price, false) where id = p_id;
+    if p_id <> m.id and (not p_active or p_pass is not null) then delete from sessions where member_id = p_id; end if;
+  end if;
+end $$;
+
+create or replace function public.duso_member_delete(p_token text, p_id bigint) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token, array['chef']);
+begin
+  if p_id = m.id then raise exception 'Du kannst dich nicht selbst rauswerfen.'; end if;
+  if exists (select 1 from members where id = p_id and is_owner) then raise exception 'Den Owner kann niemand entfernen.'; end if;
+  delete from members where id = p_id;
+end $$;
+
+-- Anfrage ablehnen. Annehmen läuft über duso_member_save, weil dabei ein Passwort vergeben wird.
+create or replace function public.duso_request_delete(p_token text, p_id bigint) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+begin
+  perform me(p_token, array['chef']);
+  delete from requests where id = p_id;
+end $$;
+
+create or replace function public.duso_settings(p_token text, p_set jsonb) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare f int := (p_set->>'delivery_fee')::int;
+begin
+  perform me(p_token, array['chef']);
+  if f is null or f not between 0 and 100000 then raise exception 'Die Liefergebühr passt nicht.'; end if;
+  update settings set notice = left(btrim(coalesce(p_set->>'notice', '')), 300),
+    pickup_place = left(btrim(coalesce(p_set->>'pickup_place', '')), 120),
+    delivery_fee = f, is_open = coalesce((p_set->>'is_open')::boolean, true);
+end $$;
+
+-- Besucher der Webseite dürfen genau die duso_...-Funktionen aufrufen, sonst nichts.
+do $$
+declare f record;
+begin
+  for f in select p.oid::regprocedure sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname like 'duso\_%' loop
+    execute format('revoke all on function %s from public', f.sig);
+    execute format('grant execute on function %s to anon, authenticated', f.sig);
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';
