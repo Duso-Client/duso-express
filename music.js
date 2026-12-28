@@ -1,4 +1,5 @@
-// Tagsüber Fahrstuhlmusik, nachts Grillen, dazu Sounds. Alles wird live im Browser erzeugt, es gibt keine Musikdateien und keine fremden Rechte.
+// Tagsüber Fahrstuhlmusik, nachts Grillen, dazu Sounds. Musik und Sounds erzeugt der Browser live.
+// grillen.mp3 ist eine echte Aufnahme: "Night Ambience w/ Crickets" von clif_creates, https://freesound.org/s/253664 (CC0, frei benutzbar)
 const V = { musik: 4, toene: 16 };   // feste Lautstärke, 0 bis 100: beides ganz leise
 const mv = () => V.musik / 100 * 1.1;
 
@@ -12,7 +13,8 @@ function start() {
   out = ac.createGain(); out.gain.value = V.toene / 100 * .9; out.connect(comp);
   mus = ac.createGain(); mus.gain.value = 0;
   const warm = ac.createBiquadFilter(); warm.type = 'lowpass'; warm.frequency.value = 2600; mus.connect(warm); warm.connect(comp);
-  gri = ac.createGain(); gri.gain.value = 0; gri.connect(comp);
+  gri = ac.createGain(); gri.gain.value = 0;
+  let z = gri; for (const f of [900, 1300]) { const h = ac.createBiquadFilter(); h.type = 'highpass'; h.frequency.value = f; z.connect(h); z = h; } z.connect(comp);   // ohne Stadtrauschen, nur Grillen
   // kleiner Hall
   const len = ac.sampleRate * 1.6, ir = ac.createBuffer(2, len, ac.sampleRate);
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
@@ -51,17 +53,16 @@ function sched() {
 }
 // Nacht ist von 20 bis 6 Uhr, nach der Uhr von dem, der gerade im Shop ist
 export const nacht = (h = new Date().getHours()) => h >= 20 || h < 6;
-// Drei Grillen: Tonhöhe, Zirper am Stück, Abstand in Sekunden, Lautstärke, links/rechts
-const GRILLEN = [[4300, 3, 1, .2, -.6], [4750, 4, 1.5, .11, .6], [3900, 2, 2.3, .07, .1]].map(g => ({ g, t: 0 }));
-export function zirpen(c = ac, ziel = gri, bis = c.currentTime + .6) {
-  for (const x of GRILLEN) {
-    const [f, n, pause, v, seite] = x.g; x.t = Math.max(x.t, c.currentTime + .05 + Math.random() * pause * (x.t ? 0 : 1));
-    while (x.t < bis) {
-      const o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner(), l = v * (.7 + Math.random() * .3); o.frequency.value = f * (.99 + Math.random() * .02); p.pan.value = seite; g.gain.value = 0;
-      for (let i = 0; i < n; i++) { const t = x.t + i * .055; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(l, t + .012); g.gain.linearRampToValueAtTime(0, t + .04); }
-      o.connect(g); g.connect(p); p.connect(ziel); o.start(x.t); o.stop(x.t + n * .055 + .02);
-      x.t += pause * (.85 + Math.random() * .3) + (Math.random() < .12 ? 2 + Math.random() * 3 : 0);   // ab und zu ist es ganz still
-    }
+// Die Aufnahme läuft ohne Pause: Kurz vor dem Ende blendet sie weich in den nächsten Durchlauf über
+const BLENDE = 4, AB = 1;
+let aufnahme, laden, weiter = 0;
+export function zirpen(c = ac, ziel = gri, bis = c.currentTime + .6, b = aufnahme) {
+  if (!b) { laden ||= fetch('grillen.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(a => ac.decodeAudioData(a)).then(x => { aufnahme = x; }).catch(() => setTimeout(() => { laden = null; }, 20000)); return; }
+  while (weiter < bis) {
+    const t = Math.max(weiter, c.currentTime + .05), d = b.duration - AB, q = c.createBufferSource(), g = c.createGain(), n = 32;
+    const auf = Float32Array.from({ length: n }, (_, i) => Math.sin(i / (n - 1) * Math.PI / 2));
+    q.buffer = b; g.gain.setValueAtTime(0, t); g.gain.setValueCurveAtTime(auf, t, BLENDE); g.gain.setValueCurveAtTime(auf.slice().reverse(), t + d - BLENDE, BLENDE);
+    q.connect(g); g.connect(ziel); q.start(t, AB); q.stop(t + d); weiter = t + d - BLENDE;
   }
 }
 function tick() { if (nacht() !== dunkel) return music(); dunkel ? zirpen() : sched(); }
@@ -69,7 +70,7 @@ function music() {
   clearInterval(timer); if (!ac) return;
   const go = V.musik > 0 && !document.hidden;
   mus.gain.cancelScheduledValues(ac.currentTime); dunkel = nacht(); mus.gain.setTargetAtTime(go && !dunkel ? mv() : 0, ac.currentTime, go ? .8 : .12);
-  gri.gain.cancelScheduledValues(ac.currentTime); gri.gain.setTargetAtTime(go && dunkel ? mv() : 0, ac.currentTime, go ? 1.5 : .12);
+  gri.gain.cancelScheduledValues(ac.currentTime); gri.gain.setTargetAtTime(go && dunkel ? mv() * 15 : 0, ac.currentTime, go ? 1.5 : .12);
   if (go) { next = Math.max(next, ac.currentTime + .1); timer = setInterval(tick, 180); tick(); }
 }
 
