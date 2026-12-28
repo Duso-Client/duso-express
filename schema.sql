@@ -208,7 +208,7 @@ language sql immutable as $$ select case when p_me.role = 'kunde' then 'kunde' e
 -- Jede Änderung am Sortiment bekommt eine neue Nummer, so laden alle nur das Geänderte nach
 create or replace function shop.bump() returns int
 language sql set search_path = shop, public as $$
-  update settings set items_rev = items_rev + 1 returning items_rev
+  update settings set items_rev = items_rev + 1 where id = 1 returning items_rev
 $$;
 
 create or replace function shop.restock(p_lines jsonb) returns void
@@ -239,7 +239,7 @@ begin
     raise exception 'Der Shop ist schon eingerichtet.';
   end if;
   insert into members (name, role, is_owner, pass) values ('Duso_gamer', 'chef', true, hash_pass(p_pass, 8)) returning id into mid;
-  update settings set general_pass = hash_pass('Duso Express', 4);
+  update settings set general_pass = hash_pass('Duso Express', 4) where id = 1;
   return jsonb_build_object('token', new_session(mid));
 end $$;
 
@@ -625,7 +625,8 @@ begin
   if f is null or f not between 0 and 100000 then raise exception 'Die Liefergebühr passt nicht.'; end if;
   update settings set notice = left(btrim(coalesce(p_set->>'notice', '')), 300),
     pickup_place = left(btrim(coalesce(p_set->>'pickup_place', '')), 120),
-    delivery_fee = f, is_open = coalesce((p_set->>'is_open')::boolean, true);
+    delivery_fee = f, is_open = coalesce((p_set->>'is_open')::boolean, true)
+    where id = 1;
 end $$;
 
 -- Besucher der Webseite dürfen genau die duso_...-Funktionen aufrufen, sonst nichts.
