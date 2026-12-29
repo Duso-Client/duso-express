@@ -127,6 +127,10 @@ create table if not exists shop.items (
 create index if not exists items_rev on shop.items (rev);
 alter table shop.items add column if not exists changed_at timestamptz;  -- wann der Preis zuletzt von Hand geändert wurde
 
+-- Ankauf: buy_price Dias bekommt man für buy_amount Stück. Leer = kaufen wir nicht an.
+alter table shop.items add column if not exists buy_price int check (buy_price between 1 and 1000000);
+alter table shop.items add column if not exists buy_amount int not null default 1 check (buy_amount between 1 and 100000);
+
 create table if not exists shop.orders (
   id             bigint generated always as identity primary key,
   member_id      bigint references shop.members on delete set null,
@@ -171,6 +175,8 @@ alter table shop.orders add constraint orders_status_check check (status in ('ne
 alter table shop.orders add column if not exists day_no int;
 update shop.orders o set day_no = x.n from (select id, row_number() over (partition by (created_at at time zone 'Europe/Berlin')::date order by id) n from shop.orders) x
   where x.id = o.id and o.day_no is null;
+-- 'kauf' = jemand kauft im Shop, 'verkauf' = jemand verkauft Items an den Shop
+alter table shop.orders add column if not exists kind text not null default 'kauf' check (kind in ('kauf','verkauf'));
 alter table shop.settings drop column if exists max_open;  -- die Grenzen stehen jetzt fest in duso_order
 alter table shop.settings add column if not exists stats_since timestamptz;  -- ab wann die Einnahmen zählen (Knopf "Zurücksetzen")
 -- Lieferung zu Koordinaten kostet fest 5 Dias
@@ -409,7 +415,7 @@ begin
     'items', coalesce((select jsonb_agg(
         case when i.gone or (not i.visible and not prices(m)) then jsonb_build_object('id', i.id, 'gone', true)
         else jsonb_strip_nulls(jsonb_build_object('id', i.id, 'name', i.name, 'category', i.category, 'icon', i.icon,
-          'amount', i.amount, 'price', i.price, 'stock', i.stock,
+          'amount', i.amount, 'price', i.price, 'stock', i.stock, 'buy', i.buy_price, 'buy_n', case when i.buy_price is not null then i.buy_amount end,
           'visible', i.visible, 'checked', i.checked, 'changed', case when prices(m) then i.changed_at end)) end order by i.id) from items i
       where i.rev > p_since and (p_since > 0 or (not i.gone and (i.visible or prices(m))))), '[]'));
 end $$;
@@ -420,11 +426,14 @@ create or replace function shop.stats() returns jsonb
 language sql stable set search_path = shop, extensions, public as $$
   with w as (select date_trunc('week', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin' ab, stats_since from settings),
        g as (select (price + tip)::bigint d, tip, customer, lines from orders, w
-               where status = 'geliefert' and coalesce(done_at, updated_at) >= greatest(w.ab, w.stats_since))
+               where status = 'geliefert' and kind = 'kauf' and coalesce(done_at, updated_at) >= greatest(w.ab, w.stats_since)),
+       a as (select price::bigint d from orders, w
+               where status = 'geliefert' and kind = 'verkauf' and coalesce(done_at, updated_at) >= greatest(w.ab, w.stats_since))
   select jsonb_build_object(
     'wochen', jsonb_build_array(jsonb_build_object('d', coalesce((select sum(d) from g), 0), 'n', (select count(*) from g))),
     'reset', (select stats_since from w where stats_since >= ab),
     'tip', coalesce((select sum(tip) from g), 0),
+    'ankauf', coalesce((select sum(d) from a), 0),
     'items', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'qty', t.q) order by t.q desc, t.name) from (
         select (l->>'item_id')::bigint id, l->>'name' as name, sum((l->>'qty')::bigint * (l->>'amount')::bigint) q
           from g, jsonb_array_elements(g.lines) l group by 1, 2 order by 3 desc, 2 limit 5) t), '[]'),
@@ -437,7 +446,7 @@ language plpgsql security definer set search_path = shop, extensions, public as 
 declare m shop.members := me(p_token, array['chef']); o shop.orders; b bytea; c text;
 begin
   select * into o from orders where id = p_order for update;
-  if o.id is null or o.status <> 'geliefert' then raise exception 'Rabatt gibt es erst, wenn die Bestellung fertig ist.'; end if;
+  if o.id is null or o.status <> 'geliefert' or o.kind <> 'kauf' then raise exception 'Rabatt gibt es erst, wenn die Bestellung fertig ist.'; end if;
   if o.member_id is null then raise exception 'Diese Person ist nicht mehr auf der Liste.'; end if;
   if p_pct is null or p_pct not between 1 and 90 then raise exception 'Gib 1 bis 90 Prozent ein.'; end if;
   if exists (select 1 from coupons where from_order = o.id) then raise exception 'Für diese Bestellung gibt es schon einen Rabatt.'; end if;
@@ -520,10 +529,10 @@ begin
   -- Höchstens 10 offene Bestellungen pro Person und 15 im ganzen Shop. Die Sperre verhindert, dass zwei
   -- Leute gleichzeitig darüber kommen oder dieselbe Tagesnummer kriegen.
   perform pg_advisory_xact_lock(20261228);
-  if (select count(*) from orders where status not in ('geliefert','storniert')) >= 15 then
+  if (select count(*) from orders where kind = 'kauf' and status not in ('geliefert','storniert')) >= 15 then
     raise exception 'Gerade sind schon 15 Bestellungen offen. Versuch es später nochmal.';
   end if;
-  if (select count(*) from orders where member_id = m.id and status not in ('geliefert','storniert')) >= 10 then
+  if (select count(*) from orders where kind = 'kauf' and member_id = m.id and status not in ('geliefert','storniert')) >= 10 then
     raise exception 'Du hast schon 10 offene Bestellungen. Warte, bis welche fertig sind.';
   end if;
   for c in select (x->>'id')::bigint id, coalesce(nullif(x->'ench', 'null'), '{}') en, sum((x->>'qty')::int) qty, bool_and((x->>'qty')::int > 0) pos
@@ -572,6 +581,35 @@ begin
   return oid;
 end $$;
 
+-- Jemand verkauft Items an den Shop. Geht nur mit Items, für die ein Ankaufspreis eingestellt ist.
+-- p_price Dias für p_amount Stück ist der Preis, den die Person gesehen hat.
+create or replace function public.duso_sell(p_token text, p_id bigint, p_qty int, p_price int, p_amount int, p_note text default '') returns bigint
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token); i shop.items; total bigint; oid bigint;
+begin
+  if not (select is_open from settings) then raise exception 'Der Shop hat gerade zu.'; end if;
+  if p_qty is null or p_qty not between 1 and 9999 then raise exception 'Die Menge passt nicht.'; end if;
+  perform pg_advisory_xact_lock(20261228);
+  if (select count(*) from orders where kind = 'verkauf' and status not in ('geliefert','storniert')) >= 15 then
+    raise exception 'Gerade sind schon 15 Verkäufe offen. Versuch es später nochmal.';
+  end if;
+  if (select count(*) from orders where kind = 'verkauf' and member_id = m.id and status not in ('geliefert','storniert')) >= 10 then
+    raise exception 'Du hast schon 10 offene Verkäufe. Warte, bis welche fertig sind.';
+  end if;
+  select * into i from items where id = p_id and visible and not gone and buy_price is not null;
+  if i.id is null then raise exception 'Das kaufen wir gerade nicht an.'; end if;
+  if i.buy_price is distinct from p_price or i.buy_amount is distinct from p_amount then raise exception 'Der Preis hat sich gerade geändert. Schau nochmal.'; end if;
+  total := i.buy_price::bigint * p_qty;
+  if total > 100000000 then raise exception 'Das ist zu viel auf einmal.'; end if;
+  insert into orders (kind, day_no, member_id, customer, lines, list_price, price, delivery)
+  values ('verkauf', (select coalesce(max(day_no), 0) + 1 from orders where (created_at at time zone 'Europe/Berlin')::date = (now() at time zone 'Europe/Berlin')::date),
+    m.id, m.name, jsonb_build_array(jsonb_build_object('item_id', i.id, 'name', i.name, 'amount', i.buy_amount, 'price', i.buy_price, 'qty', p_qty, 'sum', total, 'ench', '')),
+    total, total, 'abholung') returning id into oid;
+  perform say(oid, 'kunde', m.name, 'Will verkaufen', true);
+  if btrim(coalesce(p_note, '')) <> '' then perform say(oid, 'kunde', m.name, left(btrim(p_note), 500), false); end if;
+  return oid;
+end $$;
+
 create or replace function public.duso_message(p_token text, p_order bigint, p_body text) returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
@@ -615,30 +653,38 @@ end $$;
 create or replace function public.duso_status(p_token text, p_order bigint, p_status text) returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
-        steps text[] := array['neu','angenommen','vorbereitung','unterwegs','geliefert'];
+        v boolean := o.kind = 'verkauf'; r int;
+        steps text[] := case when o.kind = 'verkauf' then array['neu','angenommen','geliefert'] else array['neu','angenommen','vorbereitung','unterwegs','geliefert'] end;
 begin
   if o.status in ('geliefert','storniert') then raise exception 'Diese Bestellung ist schon abgeschlossen.'; end if;
   if p_status = 'storniert' then
     if m.role = 'kunde' and o.status <> 'neu' then
       raise exception 'Schon angenommen. Schreib in den Chat, wenn du stornieren willst.';
     end if;
-    perform restock(o.lines);
+    if not v then perform restock(o.lines); end if;
     update coupons set used_order = null, used_at = null where used_order = o.id;  -- Rabatt gibt es zurück
   else
     -- Kunden dürfen nur bestätigen, dass sie ihre Sachen haben
     if m.role = 'kunde' and not (o.status = 'unterwegs' and p_status = 'geliefert') then raise exception 'Das darfst du nicht.'; end if;
-    if coalesce(array_position(steps, p_status), 0) <= array_position(steps, o.status) then
+    if coalesce(array_position(steps, p_status), 0) <= array_position(steps, o.status) or (v and p_status = 'geliefert' and o.status <> 'angenommen') then
       raise exception 'Dieser Schritt geht hier nicht.';
     end if;
     if o.offer is not null then raise exception 'Klärt zuerst den offenen Preisvorschlag.'; end if;
   end if;
+  -- Angekaufte Items kommen ins Lager, wenn es für das Item gezählt wird
+  if v and p_status = 'geliefert' then
+    r := bump();
+    update items i set stock = least(1000000, i.stock + l.n / i.amount), rev = r
+      from (select (x->>'item_id')::bigint id, (x->>'qty')::bigint * (x->>'amount')::bigint n from jsonb_array_elements(o.lines) x) l
+     where i.id = l.id and i.stock is not null;
+  end if;
   update orders set status = p_status, offer = null, offer_by = null, done_at = case when p_status = 'geliefert' then now() end where id = o.id;
-  perform say(o.id, side(m), m.name, case p_status
+  perform say(o.id, side(m), m.name, case when v then case p_status when 'angenommen' then 'Verkauf angenommen' when 'geliefert' then 'Items bekommen und bezahlt' else 'Verkauf storniert' end else case p_status
     when 'angenommen' then 'Bestellung angenommen'
     when 'vorbereitung' then 'Wird gerade vorbereitet'
     when 'unterwegs' then case o.delivery when 'abholung' then 'Liegt zur Abholung bereit' else 'Wird gerade versendet' end
     when 'geliefert' then case o.delivery when 'abholung' then 'Abgeholt' else 'Ist angekommen' end
-    else 'Bestellung storniert' end, true);
+    else 'Bestellung storniert' end end, true);
 end $$;
 
 create or replace function public.duso_eta(p_token text, p_order bigint, p_eta text) returns void
@@ -683,7 +729,7 @@ begin
   return iid;
 end $$;
 
--- Mehrere Items auf einmal ändern. p_patch darf enthalten: price, visible, factor (Prozent vom Preis), stock (Lager, null = nicht gezählt)
+-- Mehrere Items auf einmal ändern. p_patch darf enthalten: price, visible, factor (Prozent vom Preis), stock (Lager, null = nicht gezählt), buy (Dias im Ankauf, null = kaufen wir nicht) mit buy_n (für wie viele Stück)
 create or replace function public.duso_items_patch(p_token text, p_ids jsonb, p_patch jsonb) returns int
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare r int; c int; p int := (p_patch->>'price')::int;
@@ -693,8 +739,12 @@ begin
   if p not between 0 and 1000000 then raise exception 'Der Preis passt nicht.'; end if;
   if f not between 1 and 10000 then raise exception 'Der Wert passt nicht.'; end if;
   if (p_patch->>'stock')::int not between 0 and 1000000 then raise exception 'Der Lagerstand passt nicht.'; end if;
+  if (p_patch->>'buy')::int not between 1 and 1000000 then raise exception 'Der Ankaufspreis passt nicht.'; end if;
+  if (p_patch->>'buy_n')::int not between 1 and 100000 then raise exception 'Die Stückzahl passt nicht.'; end if;
   r := bump();
   update items set rev = r, visible = coalesce(v, visible),
+    buy_price = case when p_patch ? 'buy' then (p_patch->>'buy')::int else buy_price end,
+    buy_amount = coalesce((p_patch->>'buy_n')::int, buy_amount),
     stock = case when p_patch ? 'stock' then (p_patch->>'stock')::int else stock end,
     price = case when p is not null then p
                  when f is not null then least(1000000, greatest(1, round(price::numeric * f / 100)))

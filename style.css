@@ -102,7 +102,10 @@ main { max-width: 1400px; margin: auto; padding: 1.5rem 1.25rem 9rem; }
 #aus-n:not(:empty) { background: #b3382c; color: #fff; padding: 0 .45rem; margin-left: .3rem; } @media (max-width: 520px) { .reiter button { flex: 1; padding: .6rem .4rem; } }
 .item .name .noch { color: var(--brass); font-weight: 600; }
 .liste { display: grid; gap: .5rem; } .item.zeile { grid-template: auto / 52px 1fr 190px; align-items: center; gap: .9rem; padding: .5rem .8rem; } .item.zeile:hover { transform: none; } .item.zeile > .slot { width: 52px; height: 52px; aspect-ratio: auto; padding: 4px; } .item.zeile > .slot img { width: 40px; height: 40px; } .leer-lager .name small { color: #ff8b7b; }
-.item.zeile.mit-muell { grid-template-columns: 52px 1fr 190px 38px; } .item.zeile.frage { background: #5a2b24; } #alles-weg { margin: -.6rem 0 .8rem; }
+.item.zeile.mit-muell { grid-template-columns: 52px 1fr 190px 38px; } .item.zeile.frage { background: #5a2b24; } .item.zeile.ankauf { grid-template-columns: 52px 1fr auto 38px; } .bekommt { display: flex; gap: .7rem; align-items: center; } .bekommt label { display: flex; align-items: center; gap: .4rem; } .bekommt input { width: 88px; padding: .35rem .6rem; font-size: 1.05rem !important; }
+.status.drei ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } .zug .team { font-style: normal; font: 600 .85rem Barlow, sans-serif; background: var(--brass); color: #1c1a10; padding: .05rem .4rem; }
+@media (max-width: 520px) { .item.zeile.ankauf { grid-template-columns: 44px 1fr 34px !important; } .ankauf .bekommt { grid-column: 1 / -1; grid-row: 2; } nav { flex-wrap: wrap; } .reiter button { font-size: .92rem; padding-inline: .2rem !important; } }
+#alles-weg { margin: -.6rem 0 .8rem; }
 @media (max-width: 520px) { .item.zeile.mit-muell { grid-template-columns: 44px 1fr 105px 34px !important; } .item.zeile { grid-template-columns: 44px 1fr 120px; gap: .6rem; } .item.zeile > .slot { width: 44px; height: 44px; } }
 .lager { display: flex; gap: .5rem; align-items: center; font-size: .9rem; color: var(--soft); } .lager input { min-width: 0; flex: 1; padding: .35rem .6rem; font-size: 1.05rem !important; }
 .pe { display: flex; gap: .45rem; align-items: center; } .pe .di { width: 26px; height: 26px; } .pe input { min-width: 0; flex: 1; padding-inline: .6rem; font-weight: 600 !important; font-size: 1.15rem; }
