@@ -301,15 +301,43 @@ function openDlg(html) { dlg.innerHTML = html.s; if (!dlg.open) dlg.showModal();
 const top = t => h`<div class="dlg-top"><h2>${t}</h2><button type="button" class="zu-x" data-act="close" aria-label="Schließen">×</button></div>`;
 let wahl = {};
 const eBtns = (l, fest) => l.map(x => h`<div class="vz"><span>${x.n}<small>${dia(fest ?? x.p)} ${x.max > 1 && fest == null ? 'pro Stufe' : ''}</small><small class="zu" data-zu="${x.k}" hidden></small></span><span class="stufen">${Array.from({ length: x.max }, (_, n) => h`<button type="button" data-act="ench" data-k="${x.k}" data-l="${n + 1}" aria-pressed="${String(wahl[x.k] === n + 1)}" aria-label="${x.n} ${ROM[n + 1]}">${x.max > 1 ? ROM[n + 1] : 'Ja'}</button>`)}</span></div>`);
+// Verzauberte Bücher: jedes Buch bekommt seine eigene Verzauberung. buecher = schon ausgesuchte, null = kein Buch
+let buecher = null;
+function vzNeu() {
+  // Was im Spiel nicht zusammengeht, ist gesperrt, bis man das andere wieder abwählt
+  const gegen = Object.fromEntries(ench().map(y => [y.k, ench().find(z => z.k !== y.k && wahl[z.k] && z.x.some(g => y.x.includes(g)))]));
+  for (const b of dlg.querySelectorAll('[data-act=ench]')) { b.setAttribute('aria-pressed', String(wahl[b.dataset.k] === +b.dataset.l)); b.disabled = !!gegen[b.dataset.k]; }
+  for (const e of dlg.querySelectorAll('[data-zu]')) { const g = gegen[e.dataset.zu]; e.hidden = !g; e.textContent = g ? `Geht nicht mit ${g.n}` : ''; }
+}
+const buchZahl = l => { const m = new Map(); for (const e of l) { const t = eText(e); m.set(t, (m.get(t) || 0) + 1); } return [...m]; };
+function buchNeu() {
+  const f = dlg.querySelector('form'), i = S.items.get(+f.dataset.id), n = Math.max(1, Math.floor(+f.qty.value || 1)), k = buecher.length;
+  $('#vz-titel').textContent = n > 1 ? `Buch ${k + 1} von ${n}` : 'Verzauberungen (kosten extra pro Stück)';
+  f.querySelector('.wieviel').hidden = k > 0; $('#buch-zurueck').hidden = !k; $('#buch-rest').hidden = k + 1 >= n;
+  $('#add-knopf').textContent = k + 1 < n ? 'Weiter' : 'In den Warenkorb';
+  $('#buch-liste').innerHTML = k ? h`<b>Schon ausgesucht</b>${buchZahl(buecher).map(([t, c]) => h`<span>${c}× ${t}</span>`)}`.s : '';
+  $('#sum').innerHTML = diaS([...buecher, wahl].reduce((a, e) => a + cost(i, 1, e), 0)).s;
+}
+function buchDazu(alle) {
+  const f = dlg.querySelector('form'), id = +f.dataset.id, n = Math.max(1, Math.floor(+f.qty.value || 1));
+  if (!Object.keys(wahl).length) throw new Error('Such dir erst eine Verzauberung aus.');
+  const l = [...buecher, ...Array(alle ? n - buecher.length : 1).fill(wahl)];
+  if (l.length < n) { buecher = l; wahl = {}; vzNeu(); buchNeu(); dlg.scrollTop = 0; dlg.querySelector('.vzs').scrollTop = 0; return; }
+  const m = new Map(); for (const e of l) { const k = ckey(id, e); m.set(k, (m.get(k) || 0) + 1); }
+  if (new Set([...S.cart.keys(), ...m.keys()]).size > 60) throw new Error('Dein Warenkorb ist voll. Bestell erst mal das hier.');
+  for (const [k, q] of m) menge(k, (S.cart.get(k) || 0) + q);
+  dlg.close(); tile(id);
+}
 function showItem(i) {
+  buecher = i.icon === 'minecraft:enchanted_book' ? [] : null;
   wahl = start(i); const st = stufe(i), vz = passt(i).filter(x => !x.ps), max = Math.min(9999, i.stock ?? 9999), n = S.cart.get(String(i.id)) || 1;
   openDlg(h`<form class="dlg" data-form="add" data-id="${i.id}">${top(i.name)}<div class="row" style="flex-wrap:nowrap;align-items:start;gap:1.2rem"><div class="slot" style="width:170px">${pic(i)}</div><div class="stack" style="gap:.4rem"><p class="soft">${i.category}</p><p class="stk">${diaS(i.price)} ${per(i)}</p>${i.stock != null && h`<p>Noch ${num(i.stock)} auf Lager</p>`}</div></div>
     <fieldset class="wieviel"><legend>${i.amount > 1 ? `Wie viele Pakete zu je ${num(i.amount)} Stück?` : 'Wie viele Stück?'}</legend>
       <div class="fest">${[1, 16, 32, 64].map(x => h`<button type="button" data-act="setz" data-n="${x}" aria-pressed="${String(x === n)}" ${x > max ? new Raw('disabled') : ''}>${x}</button>`)}</div>
       <div class="stell"><button type="button" data-act="mehr" data-n="-1" aria-label="Eins weniger">−</button><input name="qty" type="number" inputmode="numeric" min="1" max="${max}" value="${n}" required data-ch="sum" class="gross" aria-label="Eigene Zahl"><button type="button" data-act="mehr" data-n="1" aria-label="Eins mehr">+</button><button type="button" data-act="mehr" data-n="64" aria-label="64 mehr">+64</button></div></fieldset>
     ${st && h`<fieldset class="wieviel"><legend>Welche Stufe?</legend><div class="fest stufe">${st.ps.map((p, n) => h`<button type="button" data-act="ench" data-k="${st.k}" data-l="${n + 1}" aria-pressed="${String(!n)}"><b>Stufe ${n + 1}</b>${dia(i.price + p)}</button>`)}</div></fieldset>`}
-    ${vz.length > 0 && h`<fieldset class="vzs"><legend>Verzauberungen (kosten extra pro Stück)</legend>${eBtns(vz, i.vz_fest)}</fieldset>`}
-    <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${diaS(cost(i, n, wahl))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
+    ${buecher && h`<div id="buch-liste"></div>`}${vz.length > 0 && h`<fieldset class="vzs"><legend id="vz-titel">Verzauberungen (kosten extra pro Stück)</legend>${eBtns(vz, i.vz_fest)}</fieldset>`}
+    <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${diaS(cost(i, n, wahl))}</span><span class="row push">${buecher && h`<button type="button" class="btn leer" id="buch-zurueck" data-act="buchzurueck" hidden>Zurück</button><button type="button" class="btn alt" id="buch-rest" data-act="buchrest" hidden>Alle übrigen genauso</button>`}<button class="btn" id="add-knopf" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></span></div></form>`);
 }
 function editItem(i) {
   const n = !i; i ||= { name: '', category: S.cat || 'Eigenes', icon: '', amount: 1, price: 1, visible: true };
@@ -568,12 +596,11 @@ const A = {
   ench: d => {
     const x = ench().find(e => e.k === d.k), l = +d.l;
     if (wahl[x.k] === l && !x.ps) delete wahl[x.k]; else wahl[x.k] = l;
-    // Was im Spiel nicht zusammengeht, ist gesperrt, bis man das andere wieder abwählt
-    const gegen = Object.fromEntries(ench().map(y => [y.k, ench().find(z => z.k !== y.k && wahl[z.k] && z.x.some(g => y.x.includes(g)))]));
-    for (const b of dlg.querySelectorAll('[data-act=ench]')) { b.setAttribute('aria-pressed', String(wahl[b.dataset.k] === +b.dataset.l)); b.disabled = !!gegen[b.dataset.k]; }
-    for (const e of dlg.querySelectorAll('[data-zu]')) { const g = gegen[e.dataset.zu]; e.hidden = !g; e.textContent = g ? `Geht nicht mit ${g.n}` : ''; }
+    vzNeu();
     sumUp(dlg.querySelector('[name=qty]'));
   },
+  buchzurueck: () => { wahl = buecher.pop(); vzNeu(); buchNeu(); },
+  buchrest: () => buchDazu(true),
   plus: d => { const k = ckey(+d.id, start(S.items.get(+d.id))); menge(k, (S.cart.get(k) || 0) + 1); coNeu(); tile(+d.id); },
   close: () => dlg.close(), checkout: () => checkout(), edit: d => editItem(d.id && S.items.get(+d.id)),
   'del-item': d => sure(`"${S.items.get(+d.id).name}" wirklich löschen?`, 'Löschen', async () => { await call('item_delete', { p_id: +d.id }); await sync(); }),
@@ -590,7 +617,7 @@ const F = {
   setup: async f => { if (f.pass.trim().toLowerCase() === 'duso express') throw new Error('Nimm ein anderes Passwort. Das errät jeder.'); const r = await rpc('duso_setup', { p_pass: f.pass }); S.info = await rpc('duso_info'); await login(r.token, f.name); },
   login: async f => { const n = f.name.trim(), r = await rpc('duso_login', { p_name: n, p_pass: f.pass.trim() }); if (r.error) throw new Error(r.error); ls.set('name', n); if (r.step === 'anfrage') { S.gate = { name: n }; return gate('request'); } await login(r.token, n); },
   request: async f => { await rpc('duso_request', { p_name: S.gate.name, p_note: f.note }); S.gate = null; gate('login', 'Anfrage ist raus! Dein eigenes Passwort bekommst du von Duso_gamer.'); },
-  add: async (f, d) => { menge(ckey(+d.id, wahl), +f.qty); dlg.close(); tile(+d.id); },
+  add: async (f, d) => { if (buecher) return buchDazu(); menge(ckey(+d.id, wahl), +f.qty); dlg.close(); tile(+d.id); },
   item: async (f, d) => { await call('item_save', { p_item: { id: d.id ? +d.id : null, name: f.name, category: f.category, icon: editIcon, price: +f.price, amount: +f.amount, stock: f.stock === '' ? null : +f.stock, visible: !!f.visible } }); dlg.close(); await sync(); if (!d.id) { order = null; fillGrid(true); } toast('Gespeichert.'); },
   order: async f => {
     const id = await call('order', { p_cart: [...S.cart].map(([k, qty]) => { const t = teile(k); return { id: t.id, qty, ench: t.e || {} }; }), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: '', p_note: f.note, p_offer: f.preis === 'eigen' ? +f.offer : null, p_tip: +f.tip || 0, p_code: f.preis === 'eigen' ? '' : codeAus(f.code), p_tip_items: mitListe('tip'), p_offer_items: f.preis === 'eigen' ? mitListe('pay') : [] });
@@ -611,7 +638,7 @@ const F = {
 };
 async function login(token, name) { S.token = token; ls.set('token', token); ls.set('name', name.trim()); await enter(); }
 const setQty = n => { const f = dlg.querySelector('[name=qty]'); f.value = Math.max(1, Math.min(+f.max || 1, n)); sumUp(f); };
-const sumUp = f => { const i = S.items.get(+f.form.dataset.id); for (const b of dlg.querySelectorAll('[data-act=setz]')) b.setAttribute('aria-pressed', String(b.dataset.n === f.value)); const q = Math.max(1, +f.value || 1); $('#sum').innerHTML = f.form.dataset.form === 'sell' ? diaS(f.form.dataset.p * q).s : dia(cost(i, Math.max(1, +f.value || 1), wahl)).s; };
+const sumUp = f => { const i = S.items.get(+f.form.dataset.id); for (const b of dlg.querySelectorAll('[data-act=setz]')) b.setAttribute('aria-pressed', String(b.dataset.n === f.value)); if (buecher && f.form.dataset.form === 'add') return buchNeu(); const q = Math.max(1, +f.value || 1); $('#sum').innerHTML = f.form.dataset.form === 'sell' ? diaS(f.form.dataset.p * q).s : dia(cost(i, Math.max(1, +f.value || 1), wahl)).s; };
 const C = {
   rolle: e => { e.form.querySelector('[data-nur-team]').hidden = e.value !== 'team'; },
   lsort: e => { S.lsort = e.value; order = null; fillGrid(true); },
