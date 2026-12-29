@@ -192,18 +192,15 @@ const VAN = ['Steine & Erde', 'Holz', 'Farbige Blöcke', 'Deko', 'Pflanzen', 'Er
 let order = null;
 const live = i => S.view === 'manage' || i.visible && (S.view !== 'sell' || i.buy != null);
 const fuer = i => i.buy_n > 1 ? `für ${num(i.buy_n)} Stück` : 'pro Stück';
-// Kosmetik ist eine extra Liste an der Seite. Die Items stehen weiter auch in ihrer normalen Kategorie
-const KOSM = 'Kosmetik', schick = i => /^artifacts:(?!eternal_steak|everlasting_beef)|_conductor_cap$|^alexsmobs:(fedora|frontier_cap|moose_headgear|novelty_hat|sombrero|unsettling_kimono|spiked_turtle_shell)$|^alexscaves:(cloak|hood)_of_darkness$|:(goggles|aviators_goggles|gas_mask)$|^(minecraft|supplementaries):(?!spring_launcher)\w+_(head|skull)$|armor_trim_smithing_template$/.test(i.icon), inCat = i => !S.cat || (S.cat === KOSM ? schick(i) : i.category === S.cat);
 function catList() {
   const m = new Map(); for (const i of S.items.values()) if (live(i)) m.set(i.category, (m.get(i.category) || 0) + 1);
-  const kosm = [...S.items.values()].filter(i => live(i) && schick(i)).length;
   const van = VAN.filter(c => m.has(c)), rest = [...m.keys()].filter(c => !VAN.includes(c)).sort((a, b) => a.localeCompare(b, 'de'));
-  const all = [...m.values()].reduce((a, b) => a + b, 0); if (kosm) m.set(KOSM, kosm);
+  const all = [...m.values()].reduce((a, b) => a + b, 0);
   return { m, van, mods: rest, all };
 }
 function catsHtml() {
   const c = catList(), b = k => h`<button data-act="cat" data-c="${k}" aria-pressed="${String(S.cat === k)}">${k || 'Alles'}<span>${num(k ? c.m.get(k) : c.all)}</span></button>`;
-  return h`${b('')}${c.m.has(KOSM) && b(KOSM)}<h3>Minecraft</h3>${c.van.map(b)}${c.mods.length ? h`<h3>Unsere Mods</h3>${c.mods.map(b)}` : ''}`;
+  return h`${b('')}<h3>Minecraft</h3>${c.van.map(b)}${c.mods.length ? h`<h3>Unsere Mods</h3>${c.mods.map(b)}` : ''}`;
 }
 function counts() { const e = $('.cats'); if (e) e.innerHTML = catsHtml().s; }
 // Sortiment hat vier Listen: 0 Preise, 1 Auf Lager, 2 Ausverkauft, 3 Ankauf (was Leute an den Shop verkaufen können)
@@ -217,7 +214,7 @@ function shopView() {
   return h`<div class="shop"><div class="cats" role="group" aria-label="Kategorien">${catsHtml()}</div><section>
     ${man && h`<div class="reiter">${['Preise', 'Auf Lager', 'Ausverkauft', 'Ankauf'].map((t, v) => h`<button data-act="lager" data-n="${v}" aria-pressed="${String(S.lager === v)}">${t}${v === 2 && h` <span id="aus-n"></span>`}</button>`)}</div>`}
     <div class="suche"><input type="search" id="q" placeholder="${lagerAn() && S.lager === 1 ? 'Item suchen und Menge eintragen' : lagerAn() && S.lager === 3 ? 'Item suchen und Dias eintragen' : 'Item suchen'}" aria-label="Item suchen" value="${S.q}">
-      <select class="cats-m" data-ch="cat" aria-label="Kategorie">${opt('', 'Alles', S.cat)}${c.m.has(KOSM) && opt(KOSM, KOSM, S.cat)}<optgroup label="Minecraft">${c.van.map(k => opt(k, k, S.cat))}</optgroup><optgroup label="Unsere Mods">${c.mods.map(k => opt(k, k, S.cat))}</optgroup></select></div>
+      <select class="cats-m" data-ch="cat" aria-label="Kategorie">${opt('', 'Alles', S.cat)}<optgroup label="Minecraft">${c.van.map(k => opt(k, k, S.cat))}</optgroup><optgroup label="Unsere Mods">${c.mods.map(k => opt(k, k, S.cat))}</optgroup></select></div>
     ${lagerAn() && h`<div class="tools">${S.lager === 1 && h`<select data-ch="lsort" aria-label="Reihenfolge">${[['viel', 'Meiste zuerst'], ['wenig', 'Wenigste zuerst'], ['name', 'Von A bis Z']].map(([v, t]) => opt(v, t, S.lsort))}</select>`}<span class="soft" id="lager-n"></span></div>`}${lagerAn() && S.lager === 2 && h`<div id="alles-weg"></div>`}
     ${man && !S.lager && h`<div class="tools"><select data-ch="only" aria-label="Filter">${[['', 'Alle Items'], ['shown', 'Im Shop'], ['hidden', 'Nicht im Shop']].map(([v, t]) => opt(v, t, S.only))}</select><select data-ch="sort" aria-label="Reihenfolge">${[['', 'Normale Reihenfolge'], ['teuer', 'Teuerste zuerst'], ['billig', 'Günstigste zuerst'], ['neu', 'Zuletzt geändert']].map(([v, t]) => opt(v, t, S.sort))}</select></div>`}
     ${!man && h`<div class="tools"><select data-ch="nach" aria-label="Reihenfolge">${[['', 'Normale Reihenfolge'], ['billig', 'Günstigste zuerst'], ['teuer', 'Teuerste zuerst'], ['name', 'Von A bis Z']].map(([v, t]) => opt(v, t, S.nach))}</select></div><div id="oben"></div>`}<div class="${lagerAn() ? 'liste' : 'grid'}" id="grid"></div><div id="mehr"></div></section></div>`;
@@ -226,7 +223,7 @@ const fold = s => s.toLowerCase().replaceAll('ß', 'ss').normalize('NFD').replac
 function filtered() {
   if (order) return order;
   const q = fold(S.q.trim()).split(/\s+/).filter(Boolean);
-  order = [...S.items.values()].filter(i => live(i) && (!lagerAn() || inListe(i)) && (!nurDa() || i.stock > 0) && inCat(i) && (S.only !== 'hidden' || !i.visible) && (S.only !== 'shown' || i.visible) && (!q.length || (t => q.every(w => t.includes(w)))(fold(i.name + ' ' + i.icon.slice(0, 80).replaceAll('_', ' ') + ' ' + i.category))));
+  order = [...S.items.values()].filter(i => live(i) && (!lagerAn() || inListe(i)) && (!nurDa() || i.stock > 0) && (!S.cat || i.category === S.cat) && (S.only !== 'hidden' || !i.visible) && (S.only !== 'shown' || i.visible) && (!q.length || (t => q.every(w => t.includes(w)))(fold(i.name + ' ' + i.icon.slice(0, 80).replaceAll('_', ' ') + ' ' + i.category))));
   const rank = i => { const k = VAN.indexOf(i.category); return k < 0 ? 99 : k; };
   order.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
   if (q.length) { const n = q.join(' '), sc = i => { const f = fold(i.name); return f === n ? 0 : f.startsWith(n) ? 1 : f.includes(n) ? 2 : 3; }; order.sort((a, b) => sc(a) - sc(b)); }
