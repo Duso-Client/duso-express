@@ -190,7 +190,7 @@ function catsHtml() {
 function counts() { const e = $('.cats'); if (e) e.innerHTML = catsHtml().s; }
 // Sortiment hat vier Listen: 0 Preise, 1 Auf Lager, 2 Ausverkauft, 3 Ankauf (was Leute an den Shop verkaufen können)
 // Art der Items, erkannt am englischen Item-Namen. Gilt für Minecraft und alle Mods
-const ART = { 'Rüstung': /_(helmet|chestplate|leggings|boots|elytra|cap|tunic|pants)$|^elytra$|^wolf_armor$/, 'Pferderüstung': /horse_armor$/, 'Waffen': /(^|_)(sword|bow|crossbow|trident|mace|shield|dagger|spear|knife|cleaver|arrow)$/, 'Werkzeuge': /(^|_)(pickaxe|axe|shovel|hoe|shears|fishing_rod|flint_and_steel|wrench|brush)$/, 'Treppen & Stufen': /_(stairs|slab)$/, 'Zäune & Mauern': /_(fence|fence_gate|wall|railing|bars)$/, 'Türen': /_(door|trapdoor)$/ };
+const ART = { 'Rüstung': /_(helmet|chestplate|leggings|boots|elytra|cap|tunic|pants)$|^elytra$|^wolf_armor$/, 'Waffen': /(^|_)(sword|bow|crossbow|trident|mace|shield|dagger|spear|knife|cleaver|arrow)$/, 'Werkzeuge': /(^|_)(pickaxe|axe|shovel|hoe|shears|fishing_rod|flint_and_steel|wrench|brush)$/, 'Treppen & Stufen': /_(stairs|slab)$/, 'Zäune & Mauern': /_(fence|fence_gate|wall|railing|bars)$/, 'Türen': /_(door|trapdoor)$/ };
 const vonArt = (i, a) => ART[a].test(i.icon.split(':').pop());
 const arten = () => { const l = [...S.items.values()].filter(i => live(i) && (!nurDa() || i.stock > 0)); return Object.keys(ART).filter(a => a === S.art || l.some(i => vonArt(i, a))); };
 const jePreis = i => S.view === 'sell' ? i.buy / i.buy_n : i.price / i.amount;
