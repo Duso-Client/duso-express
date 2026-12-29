@@ -23,6 +23,7 @@ create table if not exists shop.settings (
   items_rev     int not null default 1
 );
 insert into shop.settings (id) values (1) on conflict do nothing;
+alter table shop.settings add column if not exists pickup_on boolean not null default true;  -- Abholen in der Firma an oder aus
 -- Verzauberungen: k = Name im Spiel, max = höchste Stufe, p = Dias pro Stufe, on = passt auf welche Items, x = schließt sich gegenseitig aus
 alter table shop.settings add column if not exists enchants jsonb not null default '[]';
 update shop.settings set enchants = '[
@@ -156,6 +157,7 @@ create table if not exists shop.orders (
 create index if not exists orders_member on shop.orders (member_id);
 alter table shop.orders add column if not exists tip int not null default 0 check (tip between 0 and 1000000);  -- Trinkgeld, kommt zum Preis dazu
 alter table shop.orders add column if not exists tip_items jsonb not null default '[]';  -- Items als Trinkgeld, bringt die Person selbst mit
+alter table shop.orders add column if not exists locker int check (locker between 1 and 3);  -- Schließfach, in dem die Sachen zum Abholen liegen
 alter table shop.orders add column if not exists done_at timestamptz;  -- wann sie angekommen ist (für die Statistik)
 update shop.orders set done_at = updated_at where status = 'geliefert' and done_at is null;
 -- Rabattcodes: vergibt nur der Owner nach einer fertigen Bestellung. Gilt nur für diese Person und nur einmal.
@@ -577,6 +579,7 @@ begin
       'qty', c.qty, 'sum', pr * c.qty, 'ench', v.label);
   end loop;
   if total > 100000000 then raise exception 'Das ist zu viel auf einmal.'; end if;
+  if p_delivery is distinct from 'koordinaten' and not s.pickup_on then raise exception 'Abholen geht gerade nicht. Lass es dir zu deinen Koordinaten liefern.'; end if;
   if p_delivery = 'koordinaten' then
     f := s.delivery_fee;
     if coalesce(p_coords->>'x', '') !~ '^-?\d{1,8}$' or coalesce(p_coords->>'z', '') !~ '^-?\d{1,8}$'
@@ -721,6 +724,19 @@ begin
     when 'unterwegs' then case o.delivery when 'abholung' then 'Liegt zur Abholung bereit' else 'Wird gerade versendet' end
     when 'geliefert' then case o.delivery when 'abholung' then 'Abgeholt' else 'Ist angekommen' end
     else 'Bestellung storniert' end end, true);
+end $$;
+
+-- Zum Abholen bereit: das Team sagt, in welchem Schließfach die Sachen liegen (geht auch danach noch zu ändern)
+create or replace function public.duso_locker(p_token text, p_order bigint, p_n int) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token, array['team','chef']); o shop.orders := get_order(m, p_order);
+begin
+  if p_n is null or p_n not between 1 and 3 then raise exception 'Es gibt nur Schließfach 1, 2 und 3.'; end if;
+  if o.kind <> 'kauf' or o.delivery <> 'abholung' or o.status not in ('vorbereitung','unterwegs') then raise exception 'Hier geht gerade kein Schließfach.'; end if;
+  if o.status = 'vorbereitung' then perform public.duso_status(p_token, o.id, 'unterwegs'); end if;
+  if o.locker is not distinct from p_n then return; end if;
+  update orders set locker = p_n where id = o.id;
+  perform say(o.id, 'shop', m.name, 'Dein Paket liegt in Schließfach ' || p_n || '. Leg deine Bezahlung einfach da rein.', true);
 end $$;
 
 create or replace function public.duso_eta(p_token text, p_order bigint, p_eta text) returns void
@@ -890,7 +906,7 @@ language plpgsql security definer set search_path = shop, extensions, public as 
 begin
   perform me(p_token, array['chef']);
   update settings set pickup_place = left(btrim(coalesce(p_set->>'pickup_place', '')), 120),
-    is_open = coalesce((p_set->>'is_open')::boolean, true)
+    is_open = coalesce((p_set->>'is_open')::boolean, true), pickup_on = coalesce((p_set->>'pickup_on')::boolean, pickup_on)
     where id = 1;
 end $$;
 
