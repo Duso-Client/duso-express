@@ -1,4 +1,4 @@
-// Tagsüber Fahrstuhlmusik, nachts Grillen, dazu Sounds. Musik und Sounds erzeugt der Browser live.
+// Shop offen: Fahrstuhlmusik. Shop zu: Grillen. Dazu Sounds. Musik und Sounds erzeugt der Browser live.
 // grillen.mp3 ist eine echte Aufnahme: "Night Ambience w/ Crickets" von clif_creates, https://freesound.org/s/253664 (CC0, frei benutzbar)
 const V = { musik: 4, toene: 16 };   // feste Lautstärke, 0 bis 100: beides ganz leise
 const mv = () => V.musik / 100 * 1.1;
@@ -51,31 +51,30 @@ function sched() {
     next += E; step++;
   }
 }
-// Nacht ist von 20 bis 6 Uhr, nach der Uhr von dem, der gerade im Shop ist
-export const nacht = (h = new Date().getHours()) => h >= 20 || h < 6;
 // Die Aufnahme läuft ohne Pause: Kurz vor dem Ende blendet sie weich in den nächsten Durchlauf über
 const BLENDE = 4, AB = 1;
 let aufnahme, laden, weiter = 0;
+const holen = () => laden ||= fetch('grillen.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(a => ac.decodeAudioData(a)).then(x => { aufnahme = x; if (dunkel && timer) zirpen(); }).catch(() => setTimeout(() => { laden = null; }, 20000));
 export function zirpen(c = ac, ziel = gri, bis = c.currentTime + .6, b = aufnahme) {
-  if (!b) { laden ||= fetch('grillen.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }).then(a => ac.decodeAudioData(a)).then(x => { aufnahme = x; }).catch(() => setTimeout(() => { laden = null; }, 20000)); return; }
+  if (!b) { holen(); return; }
   while (weiter < bis) {
-    const t = Math.max(weiter, c.currentTime + .05), d = b.duration - AB, q = c.createBufferSource(), g = c.createGain(), n = 32;
+    const neu = weiter < c.currentTime, t = Math.max(weiter, c.currentTime + .02), d = b.duration - AB, ein = neu ? .15 : BLENDE, q = c.createBufferSource(), g = c.createGain(), n = 32;
     const auf = Float32Array.from({ length: n }, (_, i) => Math.sin(i / (n - 1) * Math.PI / 2));
-    q.buffer = b; g.gain.setValueAtTime(0, t); g.gain.setValueCurveAtTime(auf, t, BLENDE); g.gain.setValueCurveAtTime(auf.slice().reverse(), t + d - BLENDE, BLENDE);
+    q.buffer = b; g.gain.setValueAtTime(0, t); g.gain.setValueCurveAtTime(auf, t, ein); g.gain.setValueCurveAtTime(auf.slice().reverse(), t + d - BLENDE, BLENDE);
     q.connect(g); g.connect(ziel); q.start(t, AB); q.stop(t + d); weiter = t + d - BLENDE;
   }
 }
-// Grillen nur, wenn es Nacht ist und der Shop zu hat. Öffnet er, kommt sofort die Musik
+// Hat der Shop zu, zirpen die Grillen. Öffnet er, kommt sofort die Musik
 let auf = true;
-const stille = () => !auf && nacht();
+const stille = () => !auf;
 export function offen(b) { auf = !!b; if (ac && timer && stille() !== dunkel) music(); }
 function tick() { if (stille() !== dunkel) return music(); dunkel ? zirpen() : sched(); }
 function music() {
   clearInterval(timer); if (!ac) return;
-  const go = V.musik > 0 && !document.hidden;
-  mus.gain.cancelScheduledValues(ac.currentTime); dunkel = stille(); mus.gain.setTargetAtTime(go && !dunkel ? mv() : 0, ac.currentTime, go && !dunkel ? .25 : .12);
-  gri.gain.cancelScheduledValues(ac.currentTime); gri.gain.setTargetAtTime(go && dunkel ? mv() * 15 : 0, ac.currentTime, go && dunkel ? 1.5 : .12);
-  if (go) { next = Math.max(next, ac.currentTime + .1); timer = setInterval(tick, 180); tick(); }
+  timer = 0; const go = V.musik > 0 && !document.hidden && document.hasFocus();   // aus, sobald man in einem anderen Fenster ist, z. B. im Spiel
+  mus.gain.cancelScheduledValues(ac.currentTime); dunkel = stille(); mus.gain.setTargetAtTime(go && !dunkel ? mv() : 0, ac.currentTime, go && !dunkel ? .06 : .05);
+  gri.gain.cancelScheduledValues(ac.currentTime); gri.gain.setTargetAtTime(go && dunkel ? mv() * 15 : 0, ac.currentTime, go && dunkel ? .06 : .05);
+  if (go) { next = Math.max(next, ac.currentTime + .03); timer = setInterval(tick, 180); tick(); }
 }
 
 export function play(k) {
@@ -83,7 +82,7 @@ export function play(k) {
   if (k === 'pop') { tone(76, t, .12, .3, { type: 'triangle' }); tone(83, t + .05, .16, .26, { type: 'triangle' }); }
   if (k === 'nachricht') { tone(79, t, .5, .25, { over: .4 }); tone(84, t + .13, .7, .25, { over: .4 }); }
   if (k === 'bestellt') {
-    if (V.musik && !dunkel) { mus.gain.cancelScheduledValues(t); mus.gain.setTargetAtTime(mv() * .15, t, .1); mus.gain.setTargetAtTime(mv(), t + 2.6, 1); }   // Musik kurz leiser
+    if (V.musik && !dunkel && timer) { mus.gain.cancelScheduledValues(t); mus.gain.setTargetAtTime(mv() * .15, t, .1); mus.gain.setTargetAtTime(mv(), t + 2.6, 1); }   // Musik kurz leiser
     tone(88, t, 1.4, .3, { over: .5 }); tone(84, t + .32, 1.6, .3, { over: .5 });                                                          // Fahrstuhl: Ding-Dong
     [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => { tone(n, t + .85 + i * .075, .7, .2, { type: 'triangle' }); tone(n + 12, t + .85 + i * .075, .5, .07, { over: .5 }); });
     for (const n of [48, 60, 67, 72, 76, 83, 88]) tone(n, t + 1.45, 2.4, .13, { type: n < 60 ? 'triangle' : 'sine', over: .3, a: .02 });
@@ -91,6 +90,7 @@ export function play(k) {
   }
 }
 // Browser erlauben Ton erst nach dem ersten Klick
-function wake() { start(); ac.resume().then(music); removeEventListener('pointerdown', wake); removeEventListener('keydown', wake); }
+function wake() { start(); ac.resume().then(music).then(() => setTimeout(holen, 2000)); removeEventListener('pointerdown', wake); removeEventListener('keydown', wake); }
 addEventListener('pointerdown', wake); addEventListener('keydown', wake);
 document.addEventListener('visibilitychange', music);
+addEventListener('blur', music); addEventListener('focus', music);

@@ -42,7 +42,7 @@ Die Webseite liegt auf GitHub. Bestellungen, Leute und Preise liegen in einer ko
   `update shop.members set pass = extensions.crypt('NEUES-PASSWORT', extensions.gen_salt('bf', 8)) where is_owner;`
 - Item-Bilder lädt jeder Browser direkt von Modrinth und mcasset.cloud. In diesem Repo liegen keine Texturen von Mojang. Einzige Ausnahme bei den Mods: `katalog/wasserraeder.zip` mit Bildern aus "Compressed Water Wheels" von Blucanillo (MIT-Lizenz, liegt in der ZIP). Alex's Delight und Stone Baked Pizza zeigen Bilder von ähnlichen Items. Bei Create Aeronautics dauert es beim ersten Mal länger (etwa 25 MB).
 - Spielerköpfe kommen von minotar.net (Ersatz: mineskin.eu). Dafür wird der Username dorthin geschickt.
-- Musik und Sounds erzeugt der Browser selbst. Nur die Grillen (nachts, wenn der Shop zu ist) sind eine echte Aufnahme: `grillen.mp3`, "Night Ambience w/ Crickets" von clif_creates (https://freesound.org/s/253664, CC0).
+- Musik und Sounds erzeugt der Browser selbst. Nur die Grillen (wenn der Shop zu ist) sind eine echte Aufnahme: `grillen.mp3`, "Night Ambience w/ Crickets" von clif_creates (https://freesound.org/s/253664, CC0).
 - Schriften: Pixelify Sans und Barlow (SIL Open Font License).
 
 Kein offizielles Minecraft-Produkt. Nicht von Mojang oder Microsoft genehmigt oder mit ihnen verbunden.

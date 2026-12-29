@@ -40,11 +40,11 @@ const ench = () => S.st?.settings.enchants || [];
 const teile = k => { const [id, e] = String(k).split('|'); return { id: +id, e: e ? Object.fromEntries(e.split(',').map(x => x.split(':')).map(([a, b]) => [a, +b])) : null }; };
 const ckey = (id, e) => { const l = ench().filter(x => e?.[x.k]); return id + (l.length ? '|' + l.map(x => `${x.k}:${e[x.k]}`).join(',') : ''); };
 const ROM = ['', 'I', 'II', 'III', 'IV', 'V'];
-const eCost = e => e ? ench().reduce((a, x) => a + (e[x.k] || 0) * x.p, 0) : 0;
+const eCost = (e, i) => e ? ench().reduce((a, x) => a + (e[x.k] ? i.vz_fest ?? e[x.k] * x.p : 0), 0) : 0;   // vz_fest: fester Preis pro Verzauberung
 const eText = e => ench().filter(x => e?.[x.k]).map(x => x.n + (x.max > 1 ? ' ' + ROM[e[x.k]] : '')).join(', ');
 const passt = i => ench().filter(x => (i.vz || [i.icon]).some(k => new RegExp(x.on).test(k)));
 const drin = id => [...S.cart.keys()].some(k => teile(k).id === id);
-const cost = (i, q, e) => (i.price + eCost(e) * i.amount) * q;
+const cost = (i, q, e) => (i.price + eCost(e, i) * i.amount) * q;
 const per = i => i.amount > 1 ? `pro ${num(i.amount)} Stück` : 'pro Stück';
 
 /* ---------- Einlass ---------- */
@@ -275,14 +275,14 @@ function tile(id) {
 function openDlg(html) { dlg.innerHTML = html.s; if (!dlg.open) dlg.showModal(); hydrate(dlg); }
 const top = t => h`<div class="dlg-top"><h2>${t}</h2><button type="button" class="zu-x" data-act="close" aria-label="Schließen">×</button></div>`;
 let wahl = {};
-const eBtns = l => l.map(x => h`<div class="vz"><span>${x.n}<small>${dia(x.p)} ${x.max > 1 ? 'pro Stufe' : ''}</small><small class="zu" data-zu="${x.k}" hidden></small></span><span class="stufen">${Array.from({ length: x.max }, (_, n) => h`<button type="button" data-act="ench" data-k="${x.k}" data-l="${n + 1}" aria-pressed="${String(wahl[x.k] === n + 1)}" aria-label="${x.n} ${ROM[n + 1]}">${x.max > 1 ? ROM[n + 1] : 'Ja'}</button>`)}</span></div>`);
+const eBtns = (l, fest) => l.map(x => h`<div class="vz"><span>${x.n}<small>${dia(fest ?? x.p)} ${x.max > 1 && fest == null ? 'pro Stufe' : ''}</small><small class="zu" data-zu="${x.k}" hidden></small></span><span class="stufen">${Array.from({ length: x.max }, (_, n) => h`<button type="button" data-act="ench" data-k="${x.k}" data-l="${n + 1}" aria-pressed="${String(wahl[x.k] === n + 1)}" aria-label="${x.n} ${ROM[n + 1]}">${x.max > 1 ? ROM[n + 1] : 'Ja'}</button>`)}</span></div>`);
 function showItem(i) {
   wahl = {}; const vz = passt(i), max = Math.min(9999, i.stock ?? 9999), n = S.cart.get(String(i.id)) || 1;
   openDlg(h`<form class="dlg" data-form="add" data-id="${i.id}">${top(i.name)}<div class="row" style="flex-wrap:nowrap;align-items:start;gap:1.2rem"><div class="slot" style="width:170px">${pic(i)}</div><div class="stack" style="gap:.4rem"><p class="soft">${i.category}</p><p class="stk">${dia(i.price)} ${per(i)}</p>${i.stock != null && h`<p>Noch ${num(i.stock)} auf Lager</p>`}</div></div>
     <fieldset class="wieviel"><legend>${i.amount > 1 ? `Wie viele Pakete zu je ${num(i.amount)} Stück?` : 'Wie viele Stück?'}</legend>
       <div class="fest">${[1, 16, 32, 64].map(x => h`<button type="button" data-act="setz" data-n="${x}" aria-pressed="${String(x === n)}" ${x > max ? new Raw('disabled') : ''}>${x}</button>`)}</div>
       <div class="stell"><button type="button" data-act="mehr" data-n="-1" aria-label="Eins weniger">−</button><input name="qty" type="number" inputmode="numeric" min="1" max="${max}" value="${n}" required data-ch="sum" class="gross" aria-label="Eigene Zahl"><button type="button" data-act="mehr" data-n="1" aria-label="Eins mehr">+</button><button type="button" data-act="mehr" data-n="64" aria-label="64 mehr">+64</button></div></fieldset>
-    ${vz.length > 0 && h`<fieldset class="vzs"><legend>Verzauberungen (kosten extra pro Stück)</legend>${eBtns(vz)}</fieldset>`}
+    ${vz.length > 0 && h`<fieldset class="vzs"><legend>Verzauberungen (kosten extra pro Stück)</legend>${eBtns(vz, i.vz_fest)}</fieldset>`}
     <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${dia(cost(i, n))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
 }
 function editItem(i) {
@@ -488,7 +488,7 @@ const patch = async (ids, p) => { await call('items_patch', { p_ids: ids, p_patc
 const sure = (t, yes, act) => { openDlg(h`<div class="dlg">${top(t)}<p class="err" role="alert"></p><div class="row"><button class="btn rot" id="yes">${yes}</button><button class="btn leer" data-act="close">Abbrechen</button></div></div>`); $('#yes').onclick = e => run(e.target, async () => { await act(); dlg.close(); }); };
 const A = {
   menu: () => menu(),
-  offen: async () => { const e = S.st.settings; await call('settings', { p_set: { ...e, is_open: !e.is_open } }); await sync(); toast(S.st.settings.is_open ? 'Der Shop ist offen.' : 'Der Shop ist geschlossen.'); },
+  offen: async () => { const e = S.st.settings; ton.offen(!e.is_open); try { await call('settings', { p_set: { ...e, is_open: !e.is_open } }); } catch (x) { ton.offen(e.is_open); throw x; } await sync(); toast(S.st.settings.is_open ? 'Der Shop ist offen.' : 'Der Shop ist geschlossen.'); },
   sperr: async d => { const m = S.st.members.find(x => x.id === +d.id); await call('member_save', { p_id: m.id, p_name: m.name, p_role: m.role, p_active: !m.active, p_pass: null, p_can_price: m.can_price }); await sync(); },
   gate: d => gate(d.m),
   go: d => { S.da = d.v === 'da'; S.view = S.da ? 'shop' : d.v; S.q = ''; S.cat = ''; S.wegL = ''; order = null; S.only = ''; S.art = S.nach = ''; if (d.v !== 'orders') S.order = null; paint(); scrollTo(0, 0); },

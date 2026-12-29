@@ -315,6 +315,10 @@ create or replace function shop.vz(p_key text) returns text[] language sql immut
     when p_key in ('alexsmobs:straddle_helmet', 'artifacts:rooted_boots', 'create:cardboard_sword', 'createnuclear:default_anti_radiation_boots', 'createnuclear:default_anti_radiation_chestplate', 'createnuclear:default_anti_radiation_helmet', 'createnuclear:default_anti_radiation_leggings') then '{}'::text[]
   end $$;
 
+-- Diamantrüstung: Jede Verzauberung kostet gleich viel, egal welche und welche Stufe
+create or replace function shop.vz_fest(p_key text) returns int language sql immutable as $$
+  select case when p_key ~ '^minecraft:diamond_(helmet|chestplate|leggings|boots)$' then 10 end $$;
+
 create or replace function shop.enchant(p_key text, p_want jsonb, out cost int, out label text)
 language plpgsql stable set search_path = shop, public as $$
 declare d jsonb; w record; l int; used text[] := '{}'; g text[]; n int := 0;
@@ -328,7 +332,7 @@ begin
     if l > (d->>'max')::int or not exists (select 1 from unnest(coalesce(vz(p_key), array[coalesce(p_key, '')])) z where z ~ (d->>'on')) then raise exception '"%" geht bei diesem Item nicht.', d->>'n'; end if;
     g := array(select jsonb_array_elements_text(d->'x'));
     if g && used then raise exception '"%" passt nicht zu den anderen Verzauberungen.', d->>'n'; end if;
-    used := used || g; cost := cost + l * (d->>'p')::int;
+    used := used || g; cost := cost + coalesce(vz_fest(p_key), l * (d->>'p')::int);
     label := label || case when label = '' then '' else ', ' end || (d->>'n') || case when (d->>'max')::int > 1 then ' ' || (array['I','II','III','IV','V'])[l] else '' end;
   end loop;
   if n <> (select count(*) from jsonb_object_keys(p_want)) then raise exception 'Diese Verzauberung gibt es nicht.'; end if;
@@ -435,7 +439,7 @@ begin
     'items', coalesce((select jsonb_agg(
         case when i.gone or (not i.visible and not prices(m)) then jsonb_build_object('id', i.id, 'gone', true)
         else jsonb_strip_nulls(jsonb_build_object('id', i.id, 'name', i.name, 'category', i.category, 'icon', i.icon,
-          'amount', i.amount, 'price', i.price, 'stock', i.stock, 'vz', vz(coalesce(i.key, i.icon)), 'buy', i.buy_price, 'buy_n', case when i.buy_price is not null then i.buy_amount end,
+          'amount', i.amount, 'price', i.price, 'stock', i.stock, 'vz', vz(coalesce(i.key, i.icon)), 'vz_fest', vz_fest(coalesce(i.key, i.icon)), 'buy', i.buy_price, 'buy_n', case when i.buy_price is not null then i.buy_amount end,
           'visible', i.visible, 'checked', i.checked, 'changed', case when prices(m) then i.changed_at end)) end order by i.id) from items i
       where i.rev > p_since and (p_since > 0 or (not i.gone and (i.visible or prices(m))))), '[]'));
 end $$;
