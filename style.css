@@ -259,3 +259,6 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 
 @media (max-width: 560px) { .tools select { flex: 1 1 0; min-width: 0; } }
 #tip-items:empty, #tip-treffer:empty { display: none; } #tip-items .qty { width: 84px; } #tip-items .slot { width: 44px; } #tip-treffer p { grid-column: 1 / -1; }
+.weg-knopf { position: absolute; top: .7rem; left: .7rem; width: 38px; height: 38px; display: grid; place-items: center; border: 0; background: #0a2b1cd9; color: #cfe8d8; } .weg-knopf:hover, .weg-knopf:focus-visible { background: var(--red); color: #fff; }
+.grid .item.frage { background: #5a2b24; transform: none; } .grid .item.frage .row { margin: 0; gap: .5rem; } .grid .item.frage .btn { flex: 1; min-width: 0; }
+#co-codes input { text-transform: uppercase; } #co-codes input::placeholder { text-transform: none; } #co-code:empty { display: none; } #co-code { margin: .4rem 0 0; } #co-code.gut { color: var(--brass); font-weight: 600; } #co-codes .codes { margin-top: .6rem; }

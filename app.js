@@ -253,10 +253,11 @@ const lagerHtml = i => S.wegL === String(i.id) && i.stock != null ? h`<article c
     <label class="lager">Lager<input type="number" inputmode="numeric" min="0" max="1000000" value="${i.stock ?? ''}" placeholder="–" data-ch="stock" data-id="${i.id}" aria-label="Auf Lager: ${i.name}"></label>${i.stock != null && h`<span class="raus"><button type="button" data-act="lweg" data-k="${i.id}" aria-label="${i.name} löschen" title="Löschen">${MUELL}</button></span>`}</article>`;
 const allesWeg = () => { const e = $('#alles-weg'); if (e) e.innerHTML = !order?.length ? '' : (S.wegL === '*' ? h`<div class="row frage alles"><b>Wirklich ${order.length === 1 ? '1 Item' : `alle ${num(order.length)} Items`} aus dem Lager löschen?</b>${jaNein('*')}</div>` : h`<button type="button" class="muell" data-act="lweg" data-k="*">${MUELL} Alles löschen</button>`).s; };
 function tileHtml(i) {
+  if (nurDa() && prices() && S.wegL === String(i.id)) return h`<article class="item frage" data-id="${i.id}"><div class="slot">${pic(i)}</div><b>${i.name} aus dem Lager löschen?</b>${jaNein(i.id)}</article>`;
   if (S.view === 'sell') return sellHtml(i);
   if (lagerAn()) return S.lager === 3 ? ankaufHtml(i) : lagerHtml(i);
   const out = i.stock === 0, man = S.view === 'manage', im = [...S.cart].reduce((a, [k, q]) => a + (teile(k).id === i.id ? q : 0), 0);
-  return h`<article class="item ${!man && drin(i.id) ? 'drin' : ''} ${!i.visible ? 'weg' : ''}" data-id="${i.id}" ${man ? '' : new Raw('data-act="show"')}><button class="slot" data-act="${man ? 'edit' : 'show'}" data-id="${i.id}" aria-label="${i.name} ansehen">${pic(i)}</button>
+  return h`<article class="item ${!man && drin(i.id) ? 'drin' : ''} ${!i.visible ? 'weg' : ''}" data-id="${i.id}" ${man ? '' : new Raw('data-act="show"')}><button class="slot" data-act="${man ? 'edit' : 'show'}" data-id="${i.id}" aria-label="${i.name} ansehen">${pic(i)}</button>${nurDa() && prices() && h`<button type="button" class="weg-knopf" data-act="lweg" data-k="${i.id}" aria-label="${i.name} aus dem Lager löschen" title="Aus dem Lager löschen">${MUELL}</button>`}
     <div class="name">${i.name}<small>${per(i)}${!man && out ? ', ausverkauft' : ''}</small>${!man && i.stock > 0 && h`<small class="noch">Noch ${num(i.stock)} da</small>`}${man && i.changed && h`<small>Geändert: ${when(i.changed)}</small>`}</div>
     ${man ? h`<div class="pe">${DI}<input type="number" min="0" max="1000000" value="${i.price}" data-ch="price" data-id="${i.id}" aria-label="Preis in Dias für ${i.name}"></div><label class="lager">Lager<input type="number" inputmode="numeric" min="0" max="1000000" value="${i.stock ?? ''}" placeholder="–" data-ch="stock" data-id="${i.id}" aria-label="Auf Lager: ${i.name}"></label><label class="c sm"><input type="checkbox" data-ch="vis" data-id="${i.id}" ${i.visible ? new Raw('checked') : ''}> Im Shop zeigen</label>`
       : h`<div class="preis"><span>${dia(cost(i, 1))}</span>${im > 0 && h`<span class="im-korb">${num(im)}× im Warenkorb</span>`}</div>`}</article>`;
@@ -378,7 +379,8 @@ function checkout() {
       <label><input type="radio" name="preis" value="normal" checked data-ch="dv"><b>Normaler Preis</b><em id="co-normal"></em></label>
       <label><input type="radio" name="preis" value="eigen" data-ch="dv"><b>Eigener Preis</b><span>Der Shop muss zustimmen</span></label></div>
       <label class="f" id="co-eigen" hidden>So viele Dias biete ich für alles<input name="offer" type="number" min="0" max="1000000" inputmode="numeric" class="gross" data-ch="tip" required disabled></label></fieldset>
-    ${S.st.gutscheine.length > 0 && h`<fieldset id="co-codes"><legend>Dein Rabatt</legend><input type="hidden" name="code" value=""><div class="codes">${S.st.gutscheine.map(g => h`<button type="button" data-act="code" data-code="${g.code}" aria-pressed="false"><b>${g.pct} % Rabatt</b><span>${g.code}</span></button>`)}</div></fieldset>`}
+    <fieldset id="co-codes"><legend>Rabattcode</legend><input name="code" maxlength="20" placeholder="Code eingeben, wenn du einen hast" aria-label="Rabattcode" autocomplete="off" autocapitalize="characters" spellcheck="false" data-ch="tip"><p id="co-code" role="status"></p>
+      ${S.st.gutscheine.length > 0 && h`<div class="codes">${S.st.gutscheine.map(g => h`<button type="button" data-act="code" data-code="${g.code}" aria-pressed="false"><b>${g.pct} % Rabatt</b><span>${g.code}</span></button>`)}</div>`}</fieldset>
     <fieldset class="wieviel"><legend>Trinkgeld</legend><div class="fest">${[0, 5, 10, 20, 32, 64, 100, 250].map(n => h`<button type="button" data-act="tip" data-n="${n}">${n ? dia(n) : 'Keins'}</button>`)}</div>
       <input name="tip" type="number" min="0" max="1000000" inputmode="numeric" placeholder="Andere Zahl" aria-label="Trinkgeld in Dias" data-ch="tip"><div id="tip-items"></div>
       <input type="search" id="tq" placeholder="Oder Items als Trinkgeld suchen" aria-label="Items als Trinkgeld suchen" autocomplete="off"><div id="tip-treffer" class="tipps"></div></fieldset>
@@ -387,12 +389,14 @@ function checkout() {
   coSum();
 }
 // Aufgerundet, damit sich auch kleine Rabatte lohnen. Mindestens 1 Dia bleibt. Rechnet die Datenbank genauso.
+// Groß und klein ist egal, und das DUSO- vorne darf fehlen
+const codeAus = t => { const c = (t || '').toUpperCase().replace(/\s+/g, ''); return c && !c.startsWith('DUSO') ? 'DUSO-' + c : c; };
 const rabatt = (t, p) => p ? Math.max(0, Math.min(t - 1, Math.ceil(t * p / 100))) : 0;
 function coSum() {
   const f = dlg.querySelector('form'), k = f.delivery.value === 'koordinaten', eigen = f.preis.value === 'eigen', z = e => Math.max(0, Math.floor(+e.value || 0));
-  const fee = k ? S.st.settings.delivery_fee : 0, rab = eigen ? 0 : rabatt(total(), S.st.gutscheine.find(g => g.code === f.code?.value)?.pct), normal = total() - rab + fee, tip = z(f.tip), mit = eigen && f.offer.value !== '';
-  if ($('#co-codes')) $('#co-codes').hidden = eigen;
-  for (const b of dlg.querySelectorAll('[data-act=code]')) b.setAttribute('aria-pressed', String(b.dataset.code === f.code.value));
+  const fee = k ? S.st.settings.delivery_fee : 0, code = codeAus(f.code.value), gut = S.st.gutscheine.find(g => g.code === code), rab = eigen ? 0 : rabatt(total(), gut?.pct), normal = total() - rab + fee, tip = z(f.tip), mit = eigen && f.offer.value !== '';
+  $('#co-codes').hidden = eigen; const cm = $('#co-code'); cm.className = gut ? 'gut' : 'soft'; cm.textContent = !code ? '' : gut ? `${gut.pct} % Rabatt, du sparst ${num(rab)} ${rab === 1 ? 'Dia' : 'Dias'}` : code.length < 11 ? '' : 'Diesen Code gibt es nicht oder er ist schon eingelöst.';
+  for (const b of dlg.querySelectorAll('[data-act=code]')) b.setAttribute('aria-pressed', String(b.dataset.code === code));
   $('#co-xyz').hidden = !k; $('#co-eigen').hidden = f.offer.disabled = !eigen; $('#co-normal').innerHTML = dia(normal).s; f.offer.placeholder = `statt ${num(normal)}`;
   for (const b of dlg.querySelectorAll('[data-act=tip]')) b.setAttribute('aria-pressed', String(+b.dataset.n === tip));
   $('#co-sum').innerHTML = h`${mit ? h`<dt>Dein Preis für alles <span class="alt-preis">${num(normal)}</span></dt><dd>${dia(z(f.offer))}</dd>` : h`<dt>Items</dt><dd>${dia(total())}</dd>${rab > 0 && h`<dt>Rabatt</dt><dd>−${dia(rab)}</dd>`}${fee > 0 && h`<dt>Lieferung</dt><dd>${dia(fee)}</dd>`}`}${tip > 0 && h`<dt>Trinkgeld</dt><dd>${dia(tip)}</dd>`}${[...S.tipItems].map(([id, q]) => h`<dt>Trinkgeld: ${S.items.get(id)?.name}</dt><dd>${num(q)}×</dd>`)}<dt class="ges">${mit ? 'Zusammen, wenn der Shop zustimmt' : 'Zusammen'}</dt><dd class="ges">${dia((mit ? z(f.offer) : normal) + tip)}</dd>`.s;
@@ -500,7 +504,7 @@ const A = {
   logout: async () => { await rpc('duso_logout', { p_token: S.token }).catch(() => {}); leave(); },
   lweg: d => { const alt = S.wegL; S.wegL = d.k; for (const k of [alt, d.k]) if (k && k !== '*') tile(+k); allesWeg(); },
   // Löschen heißt nur: nicht mehr im Lager gezählt. Im Shop bleibt es und ist wieder bestellbar
-  lraus: async d => { const ids = d.k === '*' ? filtered().map(i => i.id) : [+d.k]; S.wegL = ''; if (!ids.length) return; const an = S.lager === 3; await patch(ids, an ? { buy: null } : { stock: null }); order = null; fillGrid(true); toast(an ? 'Wird nicht mehr angekauft.' : ids.length === 1 ? 'Aus dem Lager gelöscht.' : `${num(ids.length)} Items aus dem Lager gelöscht.`); },
+  lraus: async d => { const ids = d.k === '*' ? filtered().map(i => i.id) : [+d.k]; S.wegL = ''; if (!ids.length) return; const an = lagerAn() && S.lager === 3; await patch(ids, an ? { buy: null } : { stock: null }); order = null; fillGrid(true); toast(an ? 'Wird nicht mehr angekauft.' : ids.length === 1 ? 'Aus dem Lager gelöscht.' : `${num(ids.length)} Items aus dem Lager gelöscht.`); },
   lager: d => { S.wegL = ''; S.lager = +d.n; S.q = ''; S.cat = ''; S.only = ''; order = null; paint(); scrollTo(0, 0); if (S.lager === 1 || S.lager === 3) $('#q')?.focus(); },
   ankauf: () => { A.go({ v: 'manage' }); A.lager({ n: 3 }); },
   sell: d => sellItem(S.items.get(+d.id)),
@@ -509,7 +513,7 @@ const A = {
   setz: d => setQty(+d.n),
   weg: d => { S.weg = d.k; coNeu(); dlg.querySelector('.frage .rot')?.focus(); },
   raus: d => { const ks = d.k === '*' ? [...S.cart.keys()] : [d.k]; S.weg = ''; for (const k of ks) S.cart.delete(k); cart(); for (const k of ks) tile(teile(k).id); if (S.cart.size) coNeu(); else { dlg.close(); toast('Dein Warenkorb ist leer.'); } },
-  code: d => { const c = dlg.querySelector('[name=code]'); c.value = c.value === d.code ? '' : d.code; coSum(); },
+  code: d => { const c = dlg.querySelector('[name=code]'); c.value = codeAus(c.value) === d.code ? '' : d.code; coSum(); },
   'del-code': d => sure(`Rabattcode ${d.code} löschen?`, 'Löschen', async () => { await call('coupon_delete', { p_code: d.code }); await sync(); }),
   tiadd: d => { if (S.tipItems.size >= 5) return toast('Höchstens 5 verschiedene Items als Trinkgeld.'); S.tipItems.set(+d.id, 1); $('#tq').value = ''; tipSuche(); tipItems(); const e = $(`#tip-items [data-id="${+d.id}"]`); e?.focus(); e?.select?.(); },
   tiweg: d => { S.tipItems.delete(+d.id); tipItems(); },
@@ -542,7 +546,7 @@ const F = {
   add: async (f, d) => { menge(ckey(+d.id, wahl), +f.qty); dlg.close(); tile(+d.id); },
   item: async (f, d) => { await call('item_save', { p_item: { id: d.id ? +d.id : null, name: f.name, category: f.category, icon: editIcon, price: +f.price, amount: +f.amount, stock: f.stock === '' ? null : +f.stock, visible: !!f.visible } }); dlg.close(); await sync(); if (!d.id) { order = null; fillGrid(true); } toast('Gespeichert.'); },
   order: async f => {
-    const id = await call('order', { p_cart: [...S.cart].map(([k, qty]) => { const t = teile(k); return { id: t.id, qty, ench: t.e || {} }; }), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: '', p_note: f.note, p_offer: f.preis === 'eigen' ? +f.offer : null, p_tip: +f.tip || 0, p_code: f.preis === 'eigen' ? '' : f.code || '', p_tip_items: [...S.tipItems].map(([id, qty]) => ({ id, qty })) });
+    const id = await call('order', { p_cart: [...S.cart].map(([k, qty]) => { const t = teile(k); return { id: t.id, qty, ench: t.e || {} }; }), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: '', p_note: f.note, p_offer: f.preis === 'eigen' ? +f.offer : null, p_tip: +f.tip || 0, p_code: f.preis === 'eigen' ? '' : codeAus(f.code), p_tip_items: [...S.tipItems].map(([id, qty]) => ({ id, qty })) });
     S.cart.clear(); dlg.close(); S.view = 'orders'; await sync(); S.boardFilter = 'offen'; S.order = +id; paint(); scrollTo(0, 0); ton.play('bestellt'); regen(); toast('Bestellt! Schreib im Chat, wenn noch was ist.');
   },
   sell: async (f, d) => {
@@ -588,7 +592,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 document.addEventListener('submit', e => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); const o = f.querySelector('.err'); if (o) o.textContent = ''; run(f, () => F[f.dataset.form](Object.fromEntries(new FormData(f)), f.dataset, f)); });
 document.addEventListener('change', e => { const k = e.target.dataset.ch; if (k) run(null, () => C[k](e.target)); });
 let qT; document.addEventListener('input', e => { if (e.target.id === 'tq') tipSuche(); else if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); scrollTo(0, 0); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); else if (e.target.dataset.ch === 'tip') coSum(); });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.id === 'tq' || e.target.dataset?.ch === 'tiq')) { e.preventDefault(); e.target.id === 'tq' ? $('#tip-treffer button')?.click() : e.target.blur(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.id === 'tq' || e.target.name === 'code' || e.target.dataset?.ch === 'tiq')) { e.preventDefault(); e.target.id === 'tq' ? $('#tip-treffer button')?.click() : e.target.blur(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.ch === 'price') e.target.blur(); });
 
 /* ---------- Los ---------- */
