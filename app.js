@@ -93,10 +93,21 @@ async function sync() {
     if (!old.settings.is_open && n.settings.is_open && !team()) { ton.play('nachricht'); toast('Der Shop ist wieder offen!'); }
     if (S.view === 'orders' || S.view === 'people') paint(); else { head(); if (S.view === 'shop' && JSON.stringify(old.gutscheine) !== JSON.stringify(n.gutscheine)) obenTipps(); }
   }
-  if (fresh) { for (const id of fresh) tile(id); counts(); cart(); lagerNeu(); }
+  if (fresh) { for (const id of fresh) tile(id); counts(); cart(); lagerNeu(); dlgPreise(fresh); }
+}
+// Neue Preise auch dort zeigen, wo gerade ein Fenster offen ist (Kasse oder Item)
+function dlgPreise(ids) {
+  if (S.view !== 'manage' && S.neuerPreis.some(drin)) toast('Ein Preis in deinem Warenkorb hat sich geändert.');
+  const f = dlg.open && dlg.querySelector('form'); if (!f) return;
+  if (f.dataset.form === 'order') { if (!S.cart.size) return dlg.close(); if (!$('#co-lines').contains(document.activeElement)) coNeu(); else coSum(); }
+  if (f.dataset.form !== 'add' || !ids.includes(+f.dataset.id)) return;
+  const i = S.items.get(+f.dataset.id); if (!i) return dlg.close();
+  f.querySelector('.stk').innerHTML = h`${diaS(i.price)} ${per(i)}`.s;
+  const st = stufe(i); if (st) f.querySelectorAll('.stufe .dia').forEach((e, n) => { e.outerHTML = dia(i.price + st.ps[n]).s; });
+  sumUp(f.qty);
 }
 async function loadItems() {
-  const r = await call('items', { p_since: S.rev }), ids = [];
+  const r = await call('items', { p_since: S.rev }), ids = []; S.neuerPreis = r.items.filter(i => S.items.has(i.id) && S.items.get(i.id).price !== i.price).map(i => i.id);
   for (const i of r.items) { ids.push(i.id); if (i.gone) S.items.delete(i.id); else S.items.set(i.id, i); }
   S.rev = r.rev; order = null;
   for (const k of [...S.cart.keys()]) if (!S.items.has(teile(k).id)) S.cart.delete(k);
@@ -108,7 +119,7 @@ const cacheKey = () => `items:${demo ? 'demo' : 'live'}:${S.st.me.role}:${S.st.m
 let wecker, pollN = 0;
 try { wecker = new Worker(URL.createObjectURL(new Blob(['onmessage = e => setTimeout(() => postMessage(e.data.n), e.data.ms)'], { type: 'text/javascript' }))); wecker.onmessage = e => { if (e.data === pollN) holen(); }; wecker.onerror = () => { wecker = null; poll(); }; } catch { }
 async function holen() { try { if (S.token) await sync(); } catch (e) { if (e.message === 'SESSION') return fail(e); console.warn(e.message); } if (S.token) poll(); }
-function poll() { clearTimeout(pollT); const n = ++pollN, ms = !document.hidden ? 6000 : team() ? 8000 : 40000; if (wecker) wecker.postMessage({ n, ms }); else pollT = setTimeout(holen, ms); }
+function poll() { clearTimeout(pollT); const n = ++pollN, ms = !document.hidden ? 3000 : team() ? 8000 : 40000; if (wecker) wecker.postMessage({ n, ms }); else pollT = setTimeout(holen, ms); }
 navigator.locks?.request('duso-wach', { mode: 'shared' }, () => new Promise(() => {})).catch(() => {});   // so legt der Browser die Seite nicht schlafen
 // Gibt es online eine neue Version, lädt sich die Seite von allein neu. Nicht, solange jemand etwas eintippt oder ein Fenster offen ist.
 async function update() {
@@ -508,7 +519,7 @@ const neuPreis = (o, l) => { const i = S.items.get(l.item_id); return !vk(o) && 
 const faecher = o => h`<div class="faecher"><b>${o.status === 'vorbereitung' ? 'Alles fertig? In welches Schließfach kommt es?' : o.locker ? 'Schließfach ändern' : 'In welchem Schließfach liegt es?'}</b><div>${[1, 2, 3].map(n => { const wer = S.st.orders.find(x => x.id !== o.id && x.status === 'unterwegs' && x.locker === n); return h`<button type="button" data-act="fach" data-id="${o.id}" data-n="${n}" aria-pressed="${String(o.locker === n)}"><b>${n}</b><span>${o.locker === n ? 'Hier drin' : wer ? `Belegt: ${wer.customer}` : 'Frei'}</span></button>`; })}</div></div>`;
 const itemsHtml = l => l?.length > 0 && h`<span class="gibt">${l.map(t => h`<span><span class="slot">${pic(S.items.get(t.item_id))}</span>${num(t.qty)}× ${t.name}</span>`)}</span>`;
 // Hat der Shop Nein gesagt, steht das groß da und es gilt der Preis in Dias
-const neinHtml = o => o.status === 'neu' && o.offer == null && o.messages.findLast(m => m.event)?.body.startsWith('Nein,') && h`<div class="nein"><b>Nein</b><p>${team() ? 'Der Vorschlag ist abgelehnt. Bezahlt wird' : 'Der Shop nimmt deinen Vorschlag nicht an. Du zahlst'} ${diaS(o.price + (o.tip || 0))}</p></div>`;
+const neinHtml = o => o.status === 'neu' && o.offer == null && o.messages.findLast(m => m.event && !m.body.startsWith('Preis geändert:'))?.body.startsWith('Nein,') && h`<div class="nein"><b>Nein</b><p>${team() ? 'Der Vorschlag ist abgelehnt. Bezahlt wird' : 'Der Shop nimmt deinen Vorschlag nicht an. Du zahlst'} ${diaS(o.price + (o.tip || 0))}</p></div>`;
 function detail(o) {
   const me = team() ? 'shop' : 'kunde', mein = !team() || o.customer === S.st.me.name, hol = o.delivery === 'abholung', v = vk(o), steps = v ? ['neu', 'angenommen', 'geliefert'] : ['neu', 'angenommen', 'vorbereitung', 'unterwegs', 'geliefert'], at = steps.indexOf(o.status), c = o.coords;
   const next = v ? { angenommen: ['geliefert', 'Items bekommen und bezahlt'] }[o.status] : { neu: ['angenommen', 'Annehmen'], angenommen: ['vorbereitung', 'Wird vorbereitet'], vorbereitung: !hol && ['unterwegs', 'Jetzt versenden'], unterwegs: !mein && ['geliefert', hol ? 'Wurde abgeholt' : 'Ist angekommen'] }[o.status];

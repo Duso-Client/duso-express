@@ -290,6 +290,33 @@ returns void language sql set search_path = shop, public as $$
   where id = p_order;
 $$;
 
+-- Ändert sich ein Preis, rechnen sich alle offenen Bestellungen mit diesem Item gleich um und es steht im Chat.
+-- Ausgehandelte Preise bleiben. Bei Verzaubertem bleibt der Aufpreis, wie er bestellt wurde.
+create or replace function shop.reprice() returns trigger language plpgsql set search_path = shop, public as $$
+declare o shop.orders; ls jsonb; t bigint; rab bigint;
+begin
+  for o in select * from orders x where x.kind = 'kauf' and x.status not in ('geliefert','storniert')
+             and x.price = x.list_price - x.discount + x.fee and x.pay_items = '[]'
+             and exists (select 1 from jsonb_array_elements(x.lines) l join neu b on b.id = (l->>'item_id')::bigint join alt a on a.id = b.id where a.price <> b.price)
+           order by x.id for update loop
+    select jsonb_agg(case when c.p is null then c.l else c.l || jsonb_build_object('price', c.p, 'sum', c.p * (c.l->>'qty')::bigint) end order by c.n),
+           sum(case when c.p is null then (c.l->>'sum')::bigint else c.p * (c.l->>'qty')::bigint end)
+      into ls, t from (
+        select q.l, q.n, case when a.id is null or a.price = b.price or b.amount <> (q.l->>'amount')::int then null
+            when coalesce(q.l->>'ench', '') = '' then b.price::bigint
+            else greatest(0, (q.l->>'price')::bigint + b.price - a.price) end p
+          from jsonb_array_elements(o.lines) with ordinality q(l, n)
+          left join neu b on b.id = (q.l->>'item_id')::bigint left join alt a on a.id = b.id) c;
+    if ls = o.lines or t > 100000000 then continue; end if;
+    rab := case when o.discount = 0 then 0 else coalesce((select greatest(0, least(t - 1, (t * k.pct + 99) / 100)) from coupons k where k.code = o.coupon), least(o.discount, greatest(0, t - 1))) end;
+    update orders set lines = ls, list_price = t, discount = rab, price = t - rab + fee where id = o.id;
+    if t - rab + o.fee <> o.price then perform say(o.id, 'shop', 'Duso Express', 'Preis geändert: ' || (t - rab + o.fee) || ' statt ' || o.price || ' Dias', true); end if;
+  end loop;
+  return null;
+end $$;
+drop trigger if exists reprice on shop.items;
+create trigger reprice after update on shop.items referencing old table as alt new table as neu for each statement execute function shop.reprice();
+
 -- Holt und sperrt eine Bestellung, wenn die Person sie sehen darf
 create or replace function shop.get_order(p_me shop.members, p_id bigint) returns shop.orders
 language plpgsql set search_path = shop, public as $$
