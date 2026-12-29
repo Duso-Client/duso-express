@@ -123,6 +123,7 @@ main { max-width: 1400px; margin: auto; padding: 1.5rem 1.25rem 9rem; }
 .orders { display: grid; grid-template-columns: minmax(300px, 430px) 1fr; gap: 1.5rem; align-items: start; }
 .board { background: #0a2b1ce6; color: #cfe8d8; }
 .board .top { display: flex; justify-content: space-between; align-items: center; padding: .7rem 1rem; background: #061f14; } .board h2 { color: #fff; }
+.board .wahl { display: flex; gap: .5rem; padding: .6rem 1rem; background: #061f14; border-top: 2px solid #0a2b1c; } .board .wahl select { flex: 1 1 0; min-width: 0; }
 .board select { width: auto; min-height: 36px; padding: .2rem .4rem; }
 .zug { width: 100%; border: 0; border-top: 2px solid #061f14; background: none; color: inherit; text-align: left; padding: .7rem 1rem; display: grid; grid-template-columns: 3.2rem 1fr auto; gap: .1rem .6rem; }
 .zug:hover { background: #12492f; } .zug[aria-current=true] { background: #1a6e46; }
@@ -255,3 +256,6 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 .raus button { display: grid; place-items: center; width: 38px; height: 38px; color: #9fb0a6; } .raus button:hover, .raus button:focus-visible { background: #d64b3933; color: #ff6a57; }
 .muell { display: inline-flex; align-items: center; gap: .4rem; border: 0; background: none; color: #9fb0a6; font-weight: 600; padding: .5rem .4rem; margin-top: .4rem; } .muell:hover { color: #ff6a57; }
 .frage b { color: #ffb3a8; } .frage .row { flex-wrap: wrap; } tr.frage td { background: #d64b3926; } .frage.alles { background: #d64b3926; padding: .6rem .8rem; margin-top: .5rem; } .frage .btn { min-width: 64px; }
+
+@media (max-width: 560px) { .tools select { flex: 1 1 0; min-width: 0; } }
+#tip-items:empty, #tip-treffer:empty { display: none; } #tip-items .qty { width: 84px; } #tip-items .slot { width: 44px; } #tip-treffer p { grid-column: 1 / -1; }

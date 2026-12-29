@@ -71,7 +71,8 @@ update shop.settings set enchants = '[
 ]'
  where id = 1 and enchants = '[]';
 -- Harpune geht im Spiel nicht zusammen mit Schärfe, Bann, Nemesis, Dichte und Durchbruch (wichtig bei Büchern). Preise bleiben.
-update shop.settings set enchants = (select jsonb_agg(case when e->>'k' = 'impaling' then e || '{"x": ["schaden"]}' else e end order by o)
+update shop.settings set enchants = (select jsonb_agg(case when e->>'k' = 'impaling' then e || '{"x": ["schaden"]}'
+    when e->>'k' in ('smite', 'bane_of_arthropods') then jsonb_set(e, '{on}', to_jsonb(replace(e->>'on', '|:mace$)', '|:(mace|club)$)'))) else e end order by o)
   from jsonb_array_elements(enchants) with ordinality t(e, o)) where id = 1;
 
 create table if not exists shop.members (
@@ -154,6 +155,7 @@ create table if not exists shop.orders (
 );
 create index if not exists orders_member on shop.orders (member_id);
 alter table shop.orders add column if not exists tip int not null default 0 check (tip between 0 and 1000000);  -- Trinkgeld, kommt zum Preis dazu
+alter table shop.orders add column if not exists tip_items jsonb not null default '[]';  -- Items als Trinkgeld, bringt die Person selbst mit
 alter table shop.orders add column if not exists done_at timestamptz;  -- wann sie angekommen ist (für die Statistik)
 update shop.orders set done_at = updated_at where status = 'geliefert' and done_at is null;
 -- Rabattcodes: vergibt nur der Owner nach einer fertigen Bestellung. Gilt nur für diese Person und nur einmal.
@@ -206,6 +208,7 @@ drop function if exists public.duso_request(text, text);
 drop function if exists public.duso_unlock(text, bigint);
 drop function if exists public.duso_login(text, text, text);
 drop function if exists public.duso_request(text, text, text);
+drop function if exists public.duso_order(text, jsonb, text, jsonb, text, text, int, int, text);
 alter table shop.settings drop column if exists general_pass;  -- das gemeinsame Shop-Passwort gibt es nicht mehr
 drop function if exists public.duso_request_answer(text, bigint, boolean);
 
@@ -295,6 +298,23 @@ create or replace function shop.side(p_me shop.members) returns text
 language sql immutable as $$ select case when p_me.role = 'kunde' then 'kunde' else 'shop' end $$;
 
 -- Rechnet gewünschte Verzauberungen aus, z. B. {"mending":1,"unbreaking":3}. Prüft Stufe, Item und Widersprüche.
+-- Mod-Items, bei denen der Name nicht verrät, was man darauf verzaubern kann (verglichen mit den Regeln in Minecraft 1.21.1
+-- und den Mod-Dateien). Beispiel: Der Sombrero zählt wie ein Helm. {} heißt: lässt sich gar nicht verzaubern.
+create or replace function shop.vz(p_key text) returns text[] language sql immutable as $$
+  select case
+    when p_key in ('aeronautics:aviators_goggles', 'alexscaves:hazmat_mask', 'alexscaves:hood_of_darkness', 'alexsmobs:fedora', 'alexsmobs:frontier_cap', 'alexsmobs:moose_headgear', 'alexsmobs:novelty_hat', 'alexsmobs:sombrero', 'alexsmobs:spiked_turtle_shell') then '{a_helmet}'::text[]
+    when p_key in ('alexscaves:cloak_of_darkness', 'alexscaves:primordial_tunic', 'alexsmobs:tarantula_hawk_elytra', 'alexsmobs:unsettling_kimono', 'create:copper_backtank', 'create:netherite_backtank', 'creategoggles:chainmail_backtank', 'creategoggles:diamond_backtank', 'creategoggles:golden_backtank', 'creategoggles:iron_backtank', 'creategoggles:leather_backtank') then '{a_chestplate}'::text[]
+    when p_key in ('alexscaves:primordial_pants') then '{a_leggings}'::text[]
+    when p_key in ('alexscaves:desolate_dagger', 'alexscaves:limestone_spear', 'create_sa:blazing_cleaver', 'farmersdelight:skillet') then '{a_sword}'::text[]
+    when p_key in ('alexscaves:extinction_spear', 'alexscaves:ortholance') then '{a_sword,a:trident}'::text[]
+    when p_key in ('farmersdelight:diamond_knife', 'farmersdelight:flint_knife', 'farmersdelight:golden_knife', 'farmersdelight:iron_knife', 'farmersdelight:netherite_knife', 'moredelight:stone_knife', 'moredelight:wooden_knife') then '{a_sword,a_hoe}'::text[]
+    when p_key in ('alexscaves:dreadbow', 'create:potato_cannon') then '{a:bow}'::text[]
+    when p_key in ('alexscaves:galena_gauntlet') then '{a:elytra}'::text[]
+    when p_key in ('alexscaves:primitive_club') then '{a:shield,a:club}'::text[]
+    when p_key in ('alexscaves:candy_cane_hook', 'alexscaves:magic_conch', 'alexscaves:raygun', 'alexscaves:resistor_shield', 'alexscaves:sea_staff', 'alexscaves:shot_gum', 'alexscaves:sugar_staff', 'alexscaves:totem_of_possession', 'alexsmobs:blood_sprayer', 'alexsmobs:dimensional_carver', 'alexsmobs:echolocator', 'alexsmobs:endolocator', 'alexsmobs:hemolymph_blaster', 'alexsmobs:pocket_sand', 'alexsmobs:pupfish_locator', 'alexsmobs:shattered_dimensional_carver', 'alexsmobs:shield_of_the_deep', 'alexsmobs:squid_grapple', 'alexsmobs:stink_ray', 'alexsmobs:straddleboard', 'alexsmobs:tendon_whip', 'create:extendo_grip', 'create:red_sand_paper', 'create:sand_paper', 'create:super_glue', 'createaddition:diamond_grit_sandpaper', 'minecraft:carrot_on_a_stick', 'minecraft:warped_fungus_on_a_stick', 'railways:paint_brush', 'simulated:honey_glue', 'simulated:plunger_launcher', 'supplementaries:slingshot', 'supplementaries:wrench') then '{a:shield}'::text[]
+    when p_key in ('alexsmobs:straddle_helmet', 'artifacts:rooted_boots', 'create:cardboard_sword', 'createnuclear:default_anti_radiation_boots', 'createnuclear:default_anti_radiation_chestplate', 'createnuclear:default_anti_radiation_helmet', 'createnuclear:default_anti_radiation_leggings') then '{}'::text[]
+  end $$;
+
 create or replace function shop.enchant(p_key text, p_want jsonb, out cost int, out label text)
 language plpgsql stable set search_path = shop, public as $$
 declare d jsonb; w record; l int; used text[] := '{}'; g text[]; n int := 0;
@@ -305,7 +325,7 @@ begin
   for d in select e from settings s, jsonb_array_elements(s.enchants) with ordinality t(e, o) where s.id = 1 and p_want ? (e->>'k') order by o loop
     if p_want->>(d->>'k') !~ '^[1-9]$' then raise exception 'Die Verzauberung passt nicht.'; end if;
     l := (p_want->>(d->>'k'))::int; n := n + 1;
-    if l > (d->>'max')::int or coalesce(p_key, '') !~ (d->>'on') then raise exception '"%" geht bei diesem Item nicht.', d->>'n'; end if;
+    if l > (d->>'max')::int or not exists (select 1 from unnest(coalesce(vz(p_key), array[coalesce(p_key, '')])) z where z ~ (d->>'on')) then raise exception '"%" geht bei diesem Item nicht.', d->>'n'; end if;
     g := array(select jsonb_array_elements_text(d->'x'));
     if g && used then raise exception '"%" passt nicht zu den anderen Verzauberungen.', d->>'n'; end if;
     used := used || g; cost := cost + l * (d->>'p')::int;
@@ -415,7 +435,7 @@ begin
     'items', coalesce((select jsonb_agg(
         case when i.gone or (not i.visible and not prices(m)) then jsonb_build_object('id', i.id, 'gone', true)
         else jsonb_strip_nulls(jsonb_build_object('id', i.id, 'name', i.name, 'category', i.category, 'icon', i.icon,
-          'amount', i.amount, 'price', i.price, 'stock', i.stock, 'buy', i.buy_price, 'buy_n', case when i.buy_price is not null then i.buy_amount end,
+          'amount', i.amount, 'price', i.price, 'stock', i.stock, 'vz', vz(coalesce(i.key, i.icon)), 'buy', i.buy_price, 'buy_n', case when i.buy_price is not null then i.buy_amount end,
           'visible', i.visible, 'checked', i.checked, 'changed', case when prices(m) then i.changed_at end)) end order by i.id) from items i
       where i.rev > p_since and (p_since > 0 or (not i.gone and (i.visible or prices(m))))), '[]'));
 end $$;
@@ -516,10 +536,11 @@ end $$;
 
 -- p_cart: [{"id":1,"qty":2,"ench":{"mending":1}}, ...]  Preise rechnet immer die Datenbank aus.
 create or replace function public.duso_order(p_token text, p_cart jsonb, p_delivery text, p_coords jsonb,
-  p_wish text, p_note text, p_offer int, p_tip int default 0, p_code text default '') returns bigint
+  p_wish text, p_note text, p_offer int, p_tip int default 0, p_code text default '',
+  p_tip_items jsonb default '[]') returns bigint
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare m shop.members := me(p_token); s shop.settings; c record; i shop.items;
-        ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int; v record; pr bigint; k shop.coupons; rab int := 0;
+        ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int; v record; pr bigint; k shop.coupons; rab int := 0; ti jsonb := '[]';
 begin
   select * into s from settings;
   if not s.is_open then raise exception 'Der Shop hat gerade zu.'; end if;
@@ -563,6 +584,17 @@ begin
   end if;
   if p_offer is not null and p_offer not between 0 and 100000000 then raise exception 'Das Angebot passt nicht.'; end if;
   if coalesce(p_tip, 0) not between 0 and 1000000 then raise exception 'Das Trinkgeld passt nicht.'; end if;
+  -- Items als Trinkgeld: höchstens 5 verschiedene. Sie kommen von der Person selbst, das Lager ändert sich nicht.
+  if jsonb_typeof(coalesce(p_tip_items, '[]')) <> 'array' or jsonb_array_length(coalesce(p_tip_items, '[]')) > 5 then
+    raise exception 'Höchstens 5 verschiedene Items als Trinkgeld.';
+  end if;
+  for c in select (x->>'id')::bigint id, sum((x->>'qty')::int) qty, bool_and(coalesce((x->>'qty')::int, 0) > 0) pos
+             from jsonb_array_elements(coalesce(p_tip_items, '[]')) x group by 1 order by 1 loop
+    if not c.pos or c.qty > 9999 then raise exception 'Die Menge beim Trinkgeld passt nicht.'; end if;
+    select * into i from items where id = c.id and visible and not gone;
+    if i.id is null then raise exception 'Ein Item beim Trinkgeld gibt es nicht mehr.'; end if;
+    ti := ti || jsonb_build_object('item_id', i.id, 'name', i.name, 'qty', c.qty);
+  end loop;
   if btrim(coalesce(p_code, '')) <> '' then
     if p_offer is not null then raise exception 'Rabattcode und eigener Preis gehen nicht zusammen.'; end if;
     select * into k from coupons where code = upper(btrim(p_code)) and member_id = m.id for update;
@@ -570,10 +602,10 @@ begin
     if k.used_at is not null then raise exception 'Dieser Rabattcode ist schon eingelöst.'; end if;
     rab := greatest(0, least(total - 1, (total * k.pct + 99) / 100));  -- aufgerundet, mindestens 1 Dia bleibt
   end if;
-  insert into orders (day_no, member_id, customer, lines, list_price, discount, coupon, fee, price, offer, offer_by, delivery, coords, wish_time, tip)
+  insert into orders (day_no, member_id, customer, lines, list_price, discount, coupon, fee, price, offer, offer_by, delivery, coords, wish_time, tip, tip_items)
   values ((select coalesce(max(day_no), 0) + 1 from orders where (created_at at time zone 'Europe/Berlin')::date = (now() at time zone 'Europe/Berlin')::date),
           m.id, m.name, ls, total, rab, coalesce(k.code, ''), f, total - rab + f, p_offer, case when p_offer is not null then 'kunde' end,
-          p_delivery, co, left(btrim(coalesce(p_wish, '')), 60), coalesce(p_tip, 0)) returning id into oid;
+          p_delivery, co, left(btrim(coalesce(p_wish, '')), 60), coalesce(p_tip, 0), ti) returning id into oid;
   if k.code is not null then update coupons set used_order = oid, used_at = now() where code = k.code; end if;
   perform say(oid, 'kunde', m.name, 'Bestellung aufgegeben', true);
   if p_offer is not null then perform say(oid, 'kunde', m.name, 'Preisvorschlag: ' || p_offer || ' Dias', true); end if;
