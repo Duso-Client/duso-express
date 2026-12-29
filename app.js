@@ -421,23 +421,25 @@ const tagVon = t => { const d = new Date(t), h = new Date(), g = new Date(); g.s
 const nr = o => `Nr. ${o.day_no} ${tagVon(o.created_at) === 'heute' || tagVon(o.created_at) === 'gestern' ? 'von ' : 'vom '}${tagVon(o.created_at)}`;
 const done = o => ['geliefert', 'storniert'].includes(o.status);
 const wert = o => o.price + (o.tip || 0);
+// Das Team sieht fertige Bestellungen noch einen Tag, mit ungelesener Nachricht auch länger. In der Statistik zählen sie weiter
+const frisch = o => o.unread || o.id === S.order || Date.now() - new Date(o.updated_at) < 864e5;
 function ordersView() {
   const wahl = (n, cur, l, t) => h`<select data-ch="${n}" aria-label="${t}">${l.map(([v, x]) => h`<option value="${v}" ${cur === v ? new Raw('selected') : ''}>${x}</option>`)}</select>`;
   const all = S.st.orders, o = all.find(x => x.id === S.order), st = chef() && S.st.stats;
   const nach = (l, alt) => l.sort((a, b) => S.boardSort === 'teuer' ? wert(b) - wert(a) || a.id - b.id : S.boardSort === 'billig' ? wert(a) - wert(b) || a.id - b.id : alt ? b.id - a.id : a.id - b.id);
   // Neue stehen immer ganz oben, fertige darunter, damit nichts versteckt ist
-  const offen = nach(all.filter(x => !done(x))), neu = offen.filter(x => x.status === 'neu'), fertig = nach(all.filter(done), true), viel = S.fertigAlle ? fertig.length : 15;
+  const offen = nach(all.filter(x => !done(x))), neu = offen.filter(x => x.status === 'neu'), fertig = nach(all.filter(x => done(x) && (!team() || frisch(x))), true), viel = S.fertigAlle ? fertig.length : 15;
   const zug = x => h`<button class="zug ${x.status === 'neu' ? 'ganz-neu' : done(x) ? 'vorbei' : ''}" data-act="order" data-id="${x.id}" aria-current="${String(x.id === S.order)}">${team() ? kopf(x.customer) : h`<span class="nr">${x.day_no}</span>`}<span class="was">${team() ? x.customer : x.lines.slice(0, 2).map(i => i.name).join(', ') + (x.lines.length > 2 ? ` +${x.lines.length - 2}` : '')}${vk(x) && h` <i class="team">Verkauf</i>`}${x.discount > 0 && h` <i class="team rab">Rabatt</i>`}${x.unread && h`<span class="neu-pkt" title="Neue Nachricht"></span>`}</span>${diaS(x.price + (x.tip || 0))}
       <span class="bilder">${x.lines.slice(0, 5).map(l => h`<span class="slot" title="${l.name}">${pic(S.items.get(l.item_id))}<em>${num(l.qty * l.amount)}</em></span>`)}${x.lines.length > 5 && h`<span class="soft">+${x.lines.length - 5}</span>`}</span>
       <span class="unten"><b>${label(x)}${x.offer != null ? `, Vorschlag ${num(x.offer)}` : ''}</b><span>${x.eta || x.wish_time || nr(x)}</span></span></button>`;
   return h`<div class="orders ${o ? 'mit' : ''}"><section class="board"><div class="top"><h2>${team() ? 'Bestellungen' : 'Deine Bestellungen'}</h2></div>
+    ${st && h`<button class="wochengeld" data-act="order" data-id="" ${o ? '' : new Raw('aria-current="true"')}><span>Diese Woche verdient<small>Statistik ansehen</small></span>${diaS(st.wochen.at(-1).d)}</button>`}
     ${codesHtml()}
     ${all.length > 1 && h`<div class="wahl">${wahl('bs', S.boardSort, [['', 'Nach Reihenfolge'], ['teuer', 'Teuerste zuerst'], ['billig', 'Günstigste zuerst']], 'Reihenfolge')}</div>`}
     ${neu.length > 0 && h`<h3 class="teil">Neu <span>${neu.length}</span></h3>${neu.map(zug)}`}
     ${offen.length > neu.length && h`<h3 class="teil">In Arbeit <span>${offen.length - neu.length}</span></h3>${offen.filter(x => x.status !== 'neu').map(zug)}`}
     ${!offen.length && h`<p class="nix" style="color:#c9d4d0">${all.length ? 'Gerade ist nichts offen.' : team() ? 'Noch keine Bestellungen.' : 'Du hast noch nichts bestellt. Leg im Shop was in den Warenkorb.'}</p>`}
-    ${fertig.length > 0 && h`<h3 class="teil">Fertig <span>${fertig.length}</span></h3>${fertig.slice(0, viel).map(zug)}${fertig.length > viel && h`<button class="btn leer mehr-fertig" data-act="fertigalle">Alle fertigen zeigen</button>`}`}
-    ${st && h`<button class="wochengeld" data-act="order" data-id="" ${o ? '' : new Raw('aria-current="true"')}><span>Diese Woche verdient</span>${dia(st.wochen.at(-1).d)}<small>Statistik ansehen</small></button>`}</section>
+    ${fertig.length > 0 && h`<h3 class="teil">Fertig <span>${fertig.length}</span></h3>${fertig.slice(0, viel).map(zug)}${fertig.length > viel && h`<button class="btn leer mehr-fertig" data-act="fertigalle">Alle fertigen zeigen</button>`}`}</section>
     ${o ? detail(o) : st ? statistik(st) : h`<p class="nix">Such dir links eine Bestellung aus.</p>`}</div>`;
 }
 function statistik(st) {
