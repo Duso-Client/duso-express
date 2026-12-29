@@ -97,12 +97,17 @@ async function loadItems() {
   return ids;
 }
 const cacheKey = () => `items:${demo ? 'demo' : 'live'}:${S.st.me.role}:${S.st.me.name}`;
-function poll() { clearTimeout(pollT); pollT = setTimeout(async () => { try { if (S.token) await sync(); } catch (e) { if (e.message === 'SESSION') return fail(e); console.warn(e.message); } if (S.token) poll(); }, document.hidden ? 40000 : 6000); }
+// Der Browser bremst Seiten, die hinter einem Spiel liegen. Ein Worker zählt trotzdem genau weiter, damit das Team neue Bestellungen gleich hört
+let wecker, pollN = 0;
+try { wecker = new Worker(URL.createObjectURL(new Blob(['onmessage = e => setTimeout(() => postMessage(e.data.n), e.data.ms)'], { type: 'text/javascript' }))); wecker.onmessage = e => { if (e.data === pollN) holen(); }; wecker.onerror = () => { wecker = null; poll(); }; } catch { }
+async function holen() { try { if (S.token) await sync(); } catch (e) { if (e.message === 'SESSION') return fail(e); console.warn(e.message); } if (S.token) poll(); }
+function poll() { clearTimeout(pollT); const n = ++pollN, ms = !document.hidden ? 6000 : team() ? 8000 : 40000; if (wecker) wecker.postMessage({ n, ms }); else pollT = setTimeout(holen, ms); }
+navigator.locks?.request('duso-wach', { mode: 'shared' }, () => new Promise(() => {})).catch(() => {});   // so legt der Browser die Seite nicht schlafen
 // Gibt es online eine neue Version, lädt sich die Seite von allein neu. Nicht, solange jemand etwas eintippt oder ein Fenster offen ist.
 async function update() {
   try {
     const { v } = await fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()), da = document.documentElement.dataset.v;
-    if (!v || !da || v === da || document.hidden || dlg.open || [...app.querySelectorAll('input:not([type=search]),textarea')].some(e => e === document.activeElement || e.id && e.value !== e.defaultValue)) return;
+    if (!v || !da || v === da || document.hidden || !document.hasFocus() || dlg.open || [...app.querySelectorAll('input:not([type=search]),textarea')].some(e => e === document.activeElement || e.id && e.value !== e.defaultValue)) return;
     if (Date.now() - (sessionStorage.getItem('duso.update') || 0) < 60000) return; // nie in einer Schleife neu laden
     sessionStorage.setItem('duso.update', Date.now());
     await fetch(location.pathname, { cache: 'reload' }); location.reload();

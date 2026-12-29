@@ -79,6 +79,7 @@ function music() {
 
 export function play(k) {
   if (!ac || !V.toene) return; const t = ac.currentTime + .02;
+  out.gain.setValueAtTime(V.toene / 100 * .9 * (document.hasFocus() ? 1 : 2), ac.currentTime);   // im Spiel etwas lauter, sonst geht es unter
   if (k === 'pop') { tone(76, t, .12, .3, { type: 'triangle' }); tone(83, t + .05, .16, .26, { type: 'triangle' }); }
   if (k === 'nachricht') { tone(79, t, .5, .25, { over: .4 }); tone(84, t + .13, .7, .25, { over: .4 }); }
   if (k === 'bestellt') {
