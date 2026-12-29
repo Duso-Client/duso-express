@@ -1,5 +1,6 @@
 import { rpc, demo } from './backend.js';
 import * as ton from './music.js';
+import { EN, setzeSprache, ladeNamen, name as nm } from './sprache.js';
 import { hydrate, cached, direct, icon, kvGet, kvSet, vorladen } from './icons.js';
 
 const $ = s => document.querySelector(s), app = $('#app'), dlg = $('#dlg');
@@ -10,7 +11,8 @@ class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 const esc = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(esc).join('') : v == null || v === false || v === true ? '' : String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const h = (t, ...v) => new Raw(t.reduce((a, s, i) => a + esc(v[i - 1]) + s));
 
-const num = n => Number(n).toLocaleString('de-DE');
+const LOC = EN ? 'en-GB' : 'de-DE';
+const num = n => Number(n).toLocaleString(LOC);
 const DIA = new Raw('<svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path fill="#0b3b3a" d="M3 1h6v1h1v1h1v1h1v3h-1v1h-1v1H9v1H8v1H7v1H5v-1H4v-1H3V9H2V8H1V7H0V4h1V3h1V2h1z"/><path fill="#36cfc4" d="M3 2h6v1h1v1h1v3h-1v1H9v1H8v1H7v1H5v-1H4V9H3V8H2V7H1V4h1V3h1z"/><path fill="#c6fff8" d="M3 3h3v1H4v2H2V4h1z"/><path fill="#1a9f97" d="M9 5h1v2H9v1H8v1H7v1H6V8h1V7h1V6h1z"/></svg>');
 const dia = n => h`<span class="dia" title="${num(n)} Diamanten">${DI}${num(n)}</span>`;
 // Ab 64 Dias steht auch da, wie viele Stacks das sind
@@ -43,7 +45,9 @@ const ench = () => S.st?.settings.enchants || [];
 const teile = k => { const [id, e] = String(k).split('|'); return { id: +id, e: e ? Object.fromEntries(e.split(',').map(x => x.split(':')).map(([a, b]) => [a, +b])) : null }; };
 const ckey = (id, e) => { const l = ench().filter(x => e?.[x.k]); return id + (l.length ? '|' + l.map(x => `${x.k}:${e[x.k]}`).join(',') : ''); };
 const ROM = ['', 'I', 'II', 'III', 'IV', 'V'];
-const eCost = (e, i) => e ? ench().reduce((a, x) => a + (e[x.k] ? i.vz_fest ?? e[x.k] * x.p : 0), 0) : 0;   // vz_fest: fester Preis pro Verzauberung
+const eCost = (e, i) => e ? ench().reduce((a, x) => a + (e[x.k] ? i.vz_fest ?? x.ps?.[e[x.k] - 1] ?? e[x.k] * x.p : 0), 0) : 0;   // vz_fest: fester Preis pro Verzauberung
+// Die Unheilvolle Flasche hat immer eine Stufe (ps = Aufpreis je Stufe), am Anfang Stufe I
+const stufe = i => passt(i).find(x => x.ps), start = i => { const x = stufe(i); return x ? { [x.k]: 1 } : {}; };
 const eText = e => ench().filter(x => e?.[x.k]).map(x => x.n + (x.max > 1 ? ' ' + ROM[e[x.k]] : '')).join(', ');
 const passt = i => ench().filter(x => (i.vz || [i.icon]).some(k => new RegExp(x.on).test(k)));
 const drin = id => [...S.cart.keys()].some(k => teile(k).id === id);
@@ -67,7 +71,7 @@ function gate(mode = S.info?.setup ? 'setup' : 'login', msg = '') {
       <label class="f">Minecraft-Username<input name="name" required maxlength="20" value="${name}" autocomplete="username"></label>
       <label class="f">Dein Passwort<input name="pass" type="password" required autocomplete="current-password"><small>Das hast du von Duso_gamer. Groß und klein ist egal.</small></label>${ZEIG}
       <p class="err" role="alert"></p><button class="btn">Einloggen</button></form>`;
-  app.innerHTML = h`<div class="gate">${demo && DEMO}<div class="gate-in"><div><img class="gate-logo" src="logo.svg" alt=""><h1>${S.info?.shop_name || 'Duso Express'}</h1><p class="gate-text">Der Shop für unseren Create-Server. Alle Blöcke, alle Maschinen, bezahlt wird in Dias.</p></div>${form}</div><div class="schweb" aria-hidden="true">${FLOAT.map(k => h`<i>${pic({ icon: k })}</i>`)}</div></div>`.s;
+  app.innerHTML = h`<div class="gate">${sprachwahl()}${demo && DEMO}<div class="gate-in"><div><img class="gate-logo" src="logo.svg" alt=""><h1>${S.info?.shop_name || 'Duso Express'}</h1><p class="gate-text">Der Shop für unseren Create-Server. Alle Blöcke, alle Maschinen, bezahlt wird in Dias.</p></div>${form}</div><div class="schweb" aria-hidden="true">${FLOAT.map(k => h`<i>${pic({ icon: k })}</i>`)}</div></div>`.s;
   hydrate(app); app.querySelector('.ticket [autofocus]')?.focus();
 }
 const ZEIG = h`<label class="c sm"><input type="checkbox" data-ch="zeig"> Passwort beim Eintippen anzeigen</label>`;
@@ -113,9 +117,17 @@ async function update() {
     if (!v || !da || v === da || document.hidden || !document.hasFocus() || dlg.open || [...app.querySelectorAll('input:not([type=search]),textarea')].some(e => e === document.activeElement || e.id && e.value !== e.defaultValue)) return;
     if (Date.now() - (sessionStorage.getItem('duso.update') || 0) < 60000) return; // nie in einer Schleife neu laden
     sessionStorage.setItem('duso.update', Date.now());
-    await fetch(location.pathname, { cache: 'reload' }); location.reload();
+    updateBild(); await Promise.all([fetch(location.pathname, { cache: 'reload' }), new Promise(r => setTimeout(r, 1200))]); location.reload();
   } catch { /* offline: beim nächsten Mal */ }
 }
+// Bild, das beim Update da ist: vor dem Neuladen und danach, bis der Shop wieder steht
+function updateBild(weg) {
+  const e = document.createElement('div'); e.className = 'update' + (weg ? ' danach' : ''); e.setAttribute('role', 'status');
+  e.innerHTML = '<div><img src="logo.svg" alt=""><b>Neues Update!</b><p>Der Shop wird gerade besser gemacht.</p><span class="balken"><i></i></span></div>';
+  document.body.append(e); return e;
+}
+const nachUpdate = Date.now() - (sessionStorage.getItem('duso.update') || 0) < 15000 && !sessionStorage.getItem('duso.gezeigt') && updateBild(true);
+sessionStorage.removeItem('duso.gezeigt');
 setInterval(update, 60000); document.addEventListener('visibilitychange', update); setTimeout(update, 1500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.st) sync().catch(fail).finally(poll); });
 async function enter() {
@@ -157,9 +169,10 @@ function headHtml() {
   const s = S.st, un = s.orders.filter(o => o.unread).length, rq = s.requests?.length || 0;
   document.title = (un + rq ? `(${un + rq}) ` : '') + s.settings.shop_name;
   return h`<header><div class="head"><span class="logo"><img src="logo.svg" alt="">${s.settings.shop_name}</span><nav aria-label="Bereiche">${VIEWS().map(([k, t]) => h`<button data-act="go" data-v="${k}" ${(nurDa() ? 'da' : S.view) === k ? new Raw('aria-current="page"') : ''}>${t}${k === 'orders' && un ? h`<span class="badge">${un}</span>` : k === 'people' && rq ? h`<span class="badge">${rq}</span>` : ''}</button>`)}</nav>
-    <div class="wer"><button class="btn alt ich" data-act="menu" aria-haspopup="dialog">${kopf(s.me.name)}${s.me.name}</button></div></div></header>
+    <div class="wer">${sprachwahl()}<button class="btn alt ich" data-act="menu" aria-haspopup="dialog">${kopf(s.me.name)}${s.me.name}</button></div></div></header>
     ${demo && DEMO}${!s.settings.is_open && (S.view === 'shop' ? zuHtml() : h`<p class="hinweis zu">Der Shop hat gerade zu.</p>`)}${oben()}`;
 }
+const sprachwahl = () => h`<div class="sprache" role="group" aria-label="Sprache">${[['de', 'Deutsch'], ['en', 'English']].map(([l, t]) => h`<button type="button" data-act="sprache" data-l="${l}" aria-label="${t}" title="${t}" aria-pressed="${String((l === 'en') === EN)}">${l.toUpperCase()}</button>`)}</div>`;
 const zuHtml = () => h`<section class="nacht"><span class="lampe">${pic({ icon: 'minecraft:lantern' })}</span><div class="schild"><h2>Geschlossen</h2><p>Wir füllen gerade die Truhen auf.</p></div><span class="lampe">${pic({ icon: 'minecraft:lantern' })}</span><p class="unter">Schau dich ruhig um.</p></section>`;
 // Streifen oben: Kunden sehen ihre laufende Bestellung, das Team sieht neue Bestellungen
 function oben() {
@@ -194,7 +207,7 @@ const live = i => S.view === 'manage' || i.visible && (S.view !== 'sell' || i.bu
 const fuer = i => i.buy_n > 1 ? `für ${num(i.buy_n)} Stück` : 'pro Stück';
 function catList() {
   const m = new Map(); for (const i of S.items.values()) if (live(i)) m.set(i.category, (m.get(i.category) || 0) + 1);
-  const van = VAN.filter(c => m.has(c)), rest = [...m.keys()].filter(c => !VAN.includes(c)).sort((a, b) => a.localeCompare(b, 'de'));
+  const van = VAN.filter(c => m.has(c)), rest = [...m.keys()].filter(c => !VAN.includes(c)).sort((a, b) => a.localeCompare(b));
   const all = [...m.values()].reduce((a, b) => a + b, 0);
   return { m, van, mods: rest, all };
 }
@@ -223,12 +236,12 @@ const fold = s => s.toLowerCase().replaceAll('ß', 'ss').normalize('NFD').replac
 function filtered() {
   if (order) return order;
   const q = fold(S.q.trim()).split(/\s+/).filter(Boolean);
-  order = [...S.items.values()].filter(i => live(i) && (!lagerAn() || inListe(i)) && (!nurDa() || i.stock > 0) && (!S.cat || i.category === S.cat) && (S.only !== 'hidden' || !i.visible) && (S.only !== 'shown' || i.visible) && (!q.length || (t => q.every(w => t.includes(w)))(fold(i.name + ' ' + i.icon.slice(0, 80).replaceAll('_', ' ') + ' ' + i.category))));
+  order = [...S.items.values()].filter(i => live(i) && (!lagerAn() || inListe(i)) && (!nurDa() || i.stock > 0) && (!S.cat || i.category === S.cat) && (S.only !== 'hidden' || !i.visible) && (S.only !== 'shown' || i.visible) && (!q.length || (t => q.every(w => t.includes(w)))(fold((EN ? nm(i) + ' ' : '') + i.name + ' ' + i.icon.slice(0, 80).replaceAll('_', ' ') + ' ' + i.category))));
   const rank = i => { const k = VAN.indexOf(i.category); return k < 0 ? 99 : k; };
   order.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
-  if (q.length) { const n = q.join(' '), sc = i => { const f = fold(i.name); return f === n ? 0 : f.startsWith(n) ? 1 : f.includes(n) ? 2 : 3; }; order.sort((a, b) => sc(a) - sc(b)); }
-  if (lagerAn()) { if (S.lager === 2 || !q.length) order.sort(S.lager > 1 || S.lsort === 'name' ? (a, b) => a.name.localeCompare(b.name, 'de') : S.lsort === 'wenig' ? (a, b) => a.stock - b.stock : (a, b) => b.stock - a.stock); }
-  else if (S.view !== 'manage') { if (S.nach) order.sort(S.nach === 'name' ? (a, b) => a.name.localeCompare(b.name, 'de') : S.nach === 'teuer' ? (a, b) => jePreis(b) - jePreis(a) : (a, b) => jePreis(a) - jePreis(b)); }
+  if (q.length) { const n = q.join(' '), sc = i => { const f = fold(nm(i)); return f === n ? 0 : f.startsWith(n) ? 1 : f.includes(n) ? 2 : 3; }; order.sort((a, b) => sc(a) - sc(b)); }
+  if (lagerAn()) { if (S.lager === 2 || !q.length) order.sort(S.lager > 1 || S.lsort === 'name' ? (a, b) => nm(a).localeCompare(nm(b)) : S.lsort === 'wenig' ? (a, b) => a.stock - b.stock : (a, b) => b.stock - a.stock); }
+  else if (S.view !== 'manage') { if (S.nach) order.sort(S.nach === 'name' ? (a, b) => nm(a).localeCompare(nm(b)) : S.nach === 'teuer' ? (a, b) => jePreis(b) - jePreis(a) : (a, b) => jePreis(a) - jePreis(b)); }
   else if (S.sort) order.sort(S.sort === 'teuer' ? (a, b) => b.price - a.price : S.sort === 'billig' ? (a, b) => a.price - b.price : (a, b) => (b.changed || '').localeCompare(a.changed || ''));
   return order;
 }
@@ -289,13 +302,14 @@ const top = t => h`<div class="dlg-top"><h2>${t}</h2><button type="button" class
 let wahl = {};
 const eBtns = (l, fest) => l.map(x => h`<div class="vz"><span>${x.n}<small>${dia(fest ?? x.p)} ${x.max > 1 && fest == null ? 'pro Stufe' : ''}</small><small class="zu" data-zu="${x.k}" hidden></small></span><span class="stufen">${Array.from({ length: x.max }, (_, n) => h`<button type="button" data-act="ench" data-k="${x.k}" data-l="${n + 1}" aria-pressed="${String(wahl[x.k] === n + 1)}" aria-label="${x.n} ${ROM[n + 1]}">${x.max > 1 ? ROM[n + 1] : 'Ja'}</button>`)}</span></div>`);
 function showItem(i) {
-  wahl = {}; const vz = passt(i), max = Math.min(9999, i.stock ?? 9999), n = S.cart.get(String(i.id)) || 1;
+  wahl = start(i); const st = stufe(i), vz = passt(i).filter(x => !x.ps), max = Math.min(9999, i.stock ?? 9999), n = S.cart.get(String(i.id)) || 1;
   openDlg(h`<form class="dlg" data-form="add" data-id="${i.id}">${top(i.name)}<div class="row" style="flex-wrap:nowrap;align-items:start;gap:1.2rem"><div class="slot" style="width:170px">${pic(i)}</div><div class="stack" style="gap:.4rem"><p class="soft">${i.category}</p><p class="stk">${diaS(i.price)} ${per(i)}</p>${i.stock != null && h`<p>Noch ${num(i.stock)} auf Lager</p>`}</div></div>
     <fieldset class="wieviel"><legend>${i.amount > 1 ? `Wie viele Pakete zu je ${num(i.amount)} Stück?` : 'Wie viele Stück?'}</legend>
       <div class="fest">${[1, 16, 32, 64].map(x => h`<button type="button" data-act="setz" data-n="${x}" aria-pressed="${String(x === n)}" ${x > max ? new Raw('disabled') : ''}>${x}</button>`)}</div>
       <div class="stell"><button type="button" data-act="mehr" data-n="-1" aria-label="Eins weniger">−</button><input name="qty" type="number" inputmode="numeric" min="1" max="${max}" value="${n}" required data-ch="sum" class="gross" aria-label="Eigene Zahl"><button type="button" data-act="mehr" data-n="1" aria-label="Eins mehr">+</button><button type="button" data-act="mehr" data-n="64" aria-label="64 mehr">+64</button></div></fieldset>
+    ${st && h`<fieldset class="wieviel"><legend>Welche Stufe?</legend><div class="fest stufe">${st.ps.map((p, n) => h`<button type="button" data-act="ench" data-k="${st.k}" data-l="${n + 1}" aria-pressed="${String(!n)}"><b>Stufe ${n + 1}</b>${dia(i.price + p)}</button>`)}</div></fieldset>`}
     ${vz.length > 0 && h`<fieldset class="vzs"><legend>Verzauberungen (kosten extra pro Stück)</legend>${eBtns(vz, i.vz_fest)}</fieldset>`}
-    <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${diaS(cost(i, n))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
+    <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${diaS(cost(i, n, wahl))}</span><button class="btn push" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></div></form>`);
 }
 function editItem(i) {
   const n = !i; i ||= { name: '', category: S.cat || 'Eigenes', icon: '', amount: 1, price: 1, visible: true };
@@ -361,20 +375,22 @@ const tippHtml = (act = 'plus') => { const t = tipps(); return t.length ? h`<h3>
 const codesHtml = () => S.st.gutscheine.length > 0 && h`<div class="gutscheine">${S.st.gutscheine.map(g => h`<div><b>${g.pct} % Rabatt</b><span class="code">${g.code}</span><button type="button" class="btn" data-act="einloesen" data-code="${g.code}">Einlösen</button></div>`)}</div>`;
 function obenTipps() { const e = $('#oben'); if (!e) return; e.innerHTML = S.view !== 'shop' || nurDa() || S.cat || S.nach || S.q.trim() ? '' : h`${codesHtml()}${tippHtml('show')}`.s; hydrate(e); }
 function coNeu() { $('#co-lines').innerHTML = coLines().s; $('#co-tipps').innerHTML = h`${tippHtml()}`.s; hydrate(dlg); coSum(); }
-// Items als Trinkgeld: bringt die Person selbst mit, höchstens 5 verschiedene
-function tipItems() {
-  $('#tip-items').innerHTML = S.tipItems.size ? h`<table class="lines">${[...S.tipItems].map(([id, q]) => { const i = S.items.get(id); return h`<tr><td><div class="slot">${pic(i)}</div></td><td>${i?.name}</td><td><input class="qty" type="number" inputmode="numeric" min="1" max="9999" value="${q}" data-ch="tiq" data-id="${id}" aria-label="Wie viele ${i?.name}"></td><td class="raus"><button type="button" data-act="tiweg" data-id="${id}" aria-label="${i?.name} löschen" title="Löschen">${MUELL}</button></td></tr>`; })}</table>`.s : '';
+// Items, die jemand selbst mitbringt, höchstens 5 verschiedene: w = 'tip' (Trinkgeld) oder 'pay' (Bezahlung im eigenen Preis)
+function mitItems(w) {
+  $(`#${w}-items`).innerHTML = S.mit[w].size ? h`<table class="lines">${[...S.mit[w]].map(([id, q]) => { const i = S.items.get(id); return h`<tr><td><div class="slot">${pic(i)}</div></td><td>${i?.name}</td><td><input class="qty" type="number" inputmode="numeric" min="1" max="9999" value="${q}" data-ch="miq" data-w="${w}" data-id="${id}" aria-label="Wie viele ${i?.name}"></td><td class="raus"><button type="button" data-act="miweg" data-w="${w}" data-id="${id}" aria-label="${i?.name} löschen" title="Löschen">${MUELL}</button></td></tr>`; })}</table>`.s : '';
   hydrate(dlg); coSum();
 }
-function tipSuche() {
-  const q = fold($('#tq').value.trim()), n = i => fold(i.name);
-  const l = q.length < 2 ? [] : [...S.items.values()].filter(i => i.visible && !S.tipItems.has(i.id) && n(i).includes(q)).sort((a, b) => n(b).startsWith(q) - n(a).startsWith(q) || a.name.length - b.name.length).slice(0, 4);
-  $('#tip-treffer').innerHTML = l.length ? h`${l.map(i => h`<button type="button" data-act="tiadd" data-id="${i.id}"><div class="slot">${pic(i)}</div><span class="tn">${i.name}</span></button>`)}`.s : q.length < 2 ? '' : '<p class="soft">Nichts gefunden.</p>';
+function mitSuche(w) {
+  const q = fold($(`#${w}-q`).value.trim()), n = i => fold(nm(i));
+  const l = q.length < 2 ? [] : [...S.items.values()].filter(i => i.visible && !S.mit[w].has(i.id) && n(i).includes(q)).sort((a, b) => n(b).startsWith(q) - n(a).startsWith(q) || a.name.length - b.name.length).slice(0, 4);
+  $(`#${w}-treffer`).innerHTML = l.length ? h`${l.map(i => h`<button type="button" data-act="miadd" data-w="${w}" data-id="${i.id}"><div class="slot">${pic(i)}</div><span class="tn">${i.name}</span></button>`)}`.s : q.length < 2 ? '' : '<p class="soft">Nichts gefunden.</p>';
   hydrate(dlg);
 }
+const mitHtml = (w, t) => h`<div id="${w}-items" class="mit"></div><input type="search" id="${w}-q" data-mit="${w}" placeholder="${t}" aria-label="${t}" autocomplete="off"><div id="${w}-treffer" class="tipps mit-treffer"></div>`;
+const mitListe = w => [...S.mit[w]].map(([id, qty]) => ({ id, qty }));
 function checkout() {
   if (!S.cart.size) return dlg.close();
-  S.tipItems = new Map();
+  S.mit = { tip: new Map(), pay: new Map() };
   S.weg = '';
   const s = S.st.settings;
   openDlg(h`<form class="dlg" data-form="order">${top('Deine Bestellung')}<div id="co-lines">${coLines()}</div><div id="co-tipps">${tippHtml()}</div>
@@ -384,13 +400,13 @@ function checkout() {
       <div class="xyz" id="co-xyz" hidden><label class="f">X<input name="x" inputmode="text" maxlength="9" placeholder="120"></label><label class="f">Y<input name="y" maxlength="5" placeholder="egal"></label><label class="f">Z<input name="z" maxlength="9" placeholder="-300"></label><label class="f">Welt<select name="dim"><option>Overworld<option>Nether<option>End</select></label></div></fieldset>
     <fieldset><legend>Preis</legend><div class="wahl">
       <label><input type="radio" name="preis" value="normal" checked data-ch="dv"><b>Normaler Preis</b><em id="co-normal"></em></label>
-      <label><input type="radio" name="preis" value="eigen" data-ch="dv"><b>Eigener Preis</b><span>Der Shop muss zustimmen</span></label></div>
-      <label class="f" id="co-eigen" hidden>So viele Dias biete ich für alles<input name="offer" type="number" min="0" max="1000000" inputmode="numeric" class="gross" data-ch="tip" required disabled></label></fieldset>
+      <label><input type="radio" name="preis" value="eigen" data-ch="dv"><b>Eigener Preis</b><span>Dias, Items oder beides. Der Shop muss zustimmen</span></label></div>
+      <div class="stack" id="co-eigen" hidden><label class="f">So viele Dias biete ich für alles<input name="offer" type="number" min="0" max="1000000" inputmode="numeric" class="gross" data-ch="tip" required disabled></label>
+      <div><b>Mit Items bezahlen</b>${mitHtml('pay', 'Item suchen, das du geben willst')}</div><p class="soft sm">Sagt der Shop Nein, zahlst du den normalen Preis in Dias.</p></div></fieldset>
     <fieldset id="co-codes"><legend>Rabattcode</legend><input name="code" maxlength="20" placeholder="Code eingeben, wenn du einen hast" aria-label="Rabattcode" autocomplete="off" autocapitalize="characters" spellcheck="false" data-ch="tip"><p id="co-code" role="status"></p>
       ${S.st.gutscheine.length > 0 && h`<div class="codes">${S.st.gutscheine.map(g => h`<button type="button" data-act="code" data-code="${g.code}" aria-pressed="false"><b>${g.pct} % Rabatt</b><span>${g.code}</span></button>`)}</div>`}</fieldset>
     <fieldset class="wieviel"><legend>Trinkgeld</legend><div class="fest">${[0, 5, 10, 20, 32, 64, 100, 250].map(n => h`<button type="button" data-act="tip" data-n="${n}">${n ? dia(n) : 'Keins'}</button>`)}</div>
-      <input name="tip" type="number" min="0" max="1000000" inputmode="numeric" placeholder="Andere Zahl" aria-label="Trinkgeld in Dias" data-ch="tip"><div id="tip-items"></div>
-      <input type="search" id="tq" placeholder="Oder Items als Trinkgeld suchen" aria-label="Items als Trinkgeld suchen" autocomplete="off"><div id="tip-treffer" class="tipps"></div></fieldset>
+      <input name="tip" type="number" min="0" max="1000000" inputmode="numeric" placeholder="Andere Zahl" aria-label="Trinkgeld in Dias" data-ch="tip">${mitHtml('tip', 'Oder Items als Trinkgeld suchen')}</fieldset>
     <label class="f">Nachricht (wenn du willst)<textarea name="note" maxlength="500"></textarea></label><p class="err" role="alert"></p>
     <dl class="rechnung" id="co-sum"></dl><div class="row"><button class="btn bestell" ${s.is_open ? '' : new Raw('disabled')}>${s.is_open ? 'Bestellen' : 'Shop hat zu'}</button></div></form>`);
   coSum();
@@ -401,20 +417,20 @@ const codeAus = t => { const c = (t || '').toUpperCase().replace(/\s+/g, ''); re
 const rabatt = (t, p) => p ? Math.max(0, Math.min(t - 1, Math.ceil(t * p / 100))) : 0;
 function coSum() {
   const f = dlg.querySelector('form'), k = f.delivery.value === 'koordinaten', eigen = f.preis.value === 'eigen', z = e => Math.max(0, Math.floor(+e.value || 0));
-  const fee = k ? S.st.settings.delivery_fee : 0, code = codeAus(f.code.value), gut = S.st.gutscheine.find(g => g.code === code), rab = eigen ? 0 : rabatt(total(), gut?.pct), normal = total() - rab + fee, tip = z(f.tip), mit = eigen && f.offer.value !== '';
+  const fee = k ? S.st.settings.delivery_fee : 0, code = codeAus(f.code.value), gut = S.st.gutscheine.find(g => g.code === code), rab = eigen ? 0 : rabatt(total(), gut?.pct), normal = total() - rab + fee, tip = z(f.tip), mit = eigen && (f.offer.value !== '' || S.mit.pay.size > 0);
   $('#co-codes').hidden = eigen; const cm = $('#co-code'); cm.className = gut ? 'gut' : 'soft'; cm.textContent = !code ? '' : gut ? `${gut.pct} % Rabatt, du sparst ${num(rab)} ${rab === 1 ? 'Dia' : 'Dias'}` : code.length < 11 ? '' : 'Diesen Code gibt es nicht oder er ist schon eingelöst.';
   for (const b of dlg.querySelectorAll('[data-act=code]')) b.setAttribute('aria-pressed', String(b.dataset.code === code));
-  $('#co-xyz').hidden = !k; $('#co-eigen').hidden = f.offer.disabled = !eigen; $('#co-normal').innerHTML = dia(normal).s; f.offer.placeholder = `statt ${num(normal)}`;
+  $('#co-xyz').hidden = !k; $('#co-eigen').hidden = f.offer.disabled = !eigen; f.offer.required = !S.mit.pay.size; $('#co-normal').innerHTML = dia(normal).s; f.offer.placeholder = `statt ${num(normal)}`;
   for (const b of dlg.querySelectorAll('[data-act=tip]')) b.setAttribute('aria-pressed', String(+b.dataset.n === tip));
-  $('#co-sum').innerHTML = h`${mit ? h`<dt>Dein Preis für alles <span class="alt-preis">${num(normal)}</span></dt><dd>${dia(z(f.offer))}</dd>` : h`<dt>Items</dt><dd>${dia(total())}</dd>${rab > 0 && h`<dt>Rabatt</dt><dd>−${dia(rab)}</dd>`}${fee > 0 && h`<dt>Lieferung</dt><dd>${dia(fee)}</dd>`}`}${tip > 0 && h`<dt>Trinkgeld</dt><dd>${dia(tip)}</dd>`}${[...S.tipItems].map(([id, q]) => h`<dt>Trinkgeld: ${S.items.get(id)?.name}</dt><dd>${num(q)}×</dd>`)}<dt class="ges">${mit ? 'Zusammen, wenn der Shop zustimmt' : 'Zusammen'}</dt><dd class="ges">${diaS((mit ? z(f.offer) : normal) + tip)}</dd>`.s;
+  $('#co-sum').innerHTML = h`${mit ? h`<dt>Dein Preis für alles <span class="alt-preis">${num(normal)}</span></dt><dd>${dia(z(f.offer))}</dd>${[...S.mit.pay].map(([id, q]) => h`<dt>${S.items.get(id)?.name}</dt><dd>${num(q)}×</dd>`)}` : h`<dt>Items</dt><dd>${dia(total())}</dd>${rab > 0 && h`<dt>Rabatt</dt><dd>−${dia(rab)}</dd>`}${fee > 0 && h`<dt>Lieferung</dt><dd>${dia(fee)}</dd>`}`}${tip > 0 && h`<dt>Trinkgeld</dt><dd>${dia(tip)}</dd>`}${[...S.mit.tip].map(([id, q]) => h`<dt>Trinkgeld: ${S.items.get(id)?.name}</dt><dd>${num(q)}×</dd>`)}<dt class="ges">${mit ? 'Zusammen, wenn der Shop zustimmt' : 'Zusammen'}</dt><dd class="ges">${diaS((mit ? z(f.offer) : normal) + tip)}</dd>`.s;
 }
 
 /* ---------- Bestellungen ---------- */
 const vk = o => o.kind === 'verkauf';
 const label = o => vk(o) ? { neu: 'Angeboten', angenommen: 'Angenommen', geliefert: 'Bezahlt', storniert: 'Storniert' }[o.status] : o.status === 'unterwegs' && o.delivery === 'abholung' ? 'Liegt zum Abholen bereit' : o.status === 'geliefert' && o.delivery === 'abholung' ? 'Abgeholt' : { neu: 'Neue Bestellung', angenommen: 'Angenommen', vorbereitung: 'Wird gerade vorbereitet', unterwegs: 'Wird gerade versendet', geliefert: 'Angekommen', storniert: 'Storniert' }[o.status];
-const when = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const when = t => new Date(t).toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 // Nummern fangen jeden Tag wieder bei 1 an
-const tagVon = t => { const d = new Date(t), h = new Date(), g = new Date(); g.setDate(h.getDate() - 1); return d.toDateString() === h.toDateString() ? 'heute' : d.toDateString() === g.toDateString() ? 'gestern' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }); };
+const tagVon = t => { const d = new Date(t), h = new Date(), g = new Date(); g.setDate(h.getDate() - 1); return d.toDateString() === h.toDateString() ? 'heute' : d.toDateString() === g.toDateString() ? 'gestern' : d.toLocaleDateString(LOC, { day: '2-digit', month: '2-digit' }); };
 const nr = o => `Nr. ${o.day_no} ${tagVon(o.created_at) === 'heute' || tagVon(o.created_at) === 'gestern' ? 'von ' : 'vom '}${tagVon(o.created_at)}`;
 const done = o => ['geliefert', 'storniert'].includes(o.status);
 const wert = o => o.price + (o.tip || 0);
@@ -428,7 +444,7 @@ function ordersView() {
   const offen = nach(all.filter(x => !done(x))), neu = offen.filter(x => x.status === 'neu'), fertig = nach(all.filter(x => done(x) && (!team() || frisch(x))), true), viel = S.fertigAlle ? fertig.length : 15;
   const zug = x => h`<button class="zug ${x.status === 'neu' ? 'ganz-neu' : done(x) ? 'vorbei' : ''}" data-act="order" data-id="${x.id}" aria-current="${String(x.id === S.order)}">${team() ? kopf(x.customer) : h`<span class="nr">${x.day_no}</span>`}<span class="was">${team() ? x.customer : x.lines.slice(0, 2).map(i => i.name).join(', ') + (x.lines.length > 2 ? ` +${x.lines.length - 2}` : '')}${vk(x) && h` <i class="team">Verkauf</i>`}${x.discount > 0 && h` <i class="team rab">Rabatt</i>`}${x.unread && h`<span class="neu-pkt" title="Neue Nachricht"></span>`}</span>${diaS(x.price + (x.tip || 0))}
       <span class="bilder">${x.lines.slice(0, 5).map(l => h`<span class="slot" title="${l.name}">${pic(S.items.get(l.item_id))}<em>${num(l.qty * l.amount)}</em></span>`)}${x.lines.length > 5 && h`<span class="soft">+${x.lines.length - 5}</span>`}</span>
-      <span class="unten"><b>${label(x)}${x.status === 'unterwegs' && x.locker ? `, Fach ${x.locker}` : ''}${x.offer != null ? `, Vorschlag ${num(x.offer)}` : ''}</b><span>${x.eta || x.wish_time || nr(x)}</span></span></button>`;
+      <span class="unten"><b>${label(x)}${x.status === 'unterwegs' && x.locker ? `, Fach ${x.locker}` : ''}${x.offer != null ? `, Vorschlag ${num(x.offer)}${x.offer_items?.length ? ' + Items' : ''}` : ''}</b><span>${x.eta || x.wish_time || nr(x)}</span></span></button>`;
   return h`<div class="orders ${o ? 'mit' : ''}"><section class="board"><div class="top"><h2>${team() ? 'Bestellungen' : 'Deine Bestellungen'}</h2></div>
     ${st && h`<button class="wochengeld" data-act="order" data-id="" ${o ? '' : new Raw('aria-current="true"')}><span>Diese Woche verdient<small>Statistik ansehen</small></span>${diaS(st.wochen.at(-1).d)}</button>`}
     ${codesHtml()}
@@ -462,23 +478,27 @@ function rabattHtml(o) {
 const neuPreis = (o, l) => { const i = S.items.get(l.item_id); return !vk(o) && !done(o) && i && !l.ench && i.amount === l.amount && i.price !== l.price && h`<div class="sm preis-neu">Preis geändert: jetzt ${dia(i.price)} im Shop. Für diese Bestellung gilt der alte Preis.</div>`; };
 // Beim Abholen wählt das Team aus, in welchem Schließfach die Sachen liegen
 const faecher = o => h`<div class="faecher"><b>${o.status === 'vorbereitung' ? 'Alles fertig? In welches Schließfach kommt es?' : o.locker ? 'Schließfach ändern' : 'In welchem Schließfach liegt es?'}</b><div>${[1, 2, 3].map(n => { const wer = S.st.orders.find(x => x.id !== o.id && x.status === 'unterwegs' && x.locker === n); return h`<button type="button" data-act="fach" data-id="${o.id}" data-n="${n}" aria-pressed="${String(o.locker === n)}"><b>${n}</b><span>${o.locker === n ? 'Hier drin' : wer ? `Belegt: ${wer.customer}` : 'Frei'}</span></button>`; })}</div></div>`;
+const itemsHtml = l => l?.length > 0 && h`<span class="gibt">${l.map(t => h`<span><span class="slot">${pic(S.items.get(t.item_id))}</span>${num(t.qty)}× ${t.name}</span>`)}</span>`;
+// Hat der Shop Nein gesagt, steht das groß da und es gilt der Preis in Dias
+const neinHtml = o => o.status === 'neu' && o.offer == null && o.messages.findLast(m => m.event)?.body.startsWith('Nein,') && h`<div class="nein"><b>Nein</b><p>${team() ? 'Der Vorschlag ist abgelehnt. Bezahlt wird' : 'Der Shop nimmt deinen Vorschlag nicht an. Du zahlst'} ${diaS(o.price + (o.tip || 0))}</p></div>`;
 function detail(o) {
   const me = team() ? 'shop' : 'kunde', mein = !team() || o.customer === S.st.me.name, hol = o.delivery === 'abholung', v = vk(o), steps = v ? ['neu', 'angenommen', 'geliefert'] : ['neu', 'angenommen', 'vorbereitung', 'unterwegs', 'geliefert'], at = steps.indexOf(o.status), c = o.coords;
   const next = v ? { angenommen: ['geliefert', 'Items bekommen und bezahlt'] }[o.status] : { neu: ['angenommen', 'Annehmen'], angenommen: ['vorbereitung', 'Wird vorbereitet'], vorbereitung: !hol && ['unterwegs', 'Jetzt versenden'], unterwegs: !mein && ['geliefert', hol ? 'Wurde abgeholt' : 'Ist angekommen'] }[o.status];
   return h`<section class="detail"><button class="link zurueck" data-act="order" data-id="">Zurück zur Liste</button>
-    <div class="row">${team() && kopf(o.customer)}<h2>${v ? team() ? `${o.customer} will verkaufen` : 'Dein Verkauf' : team() ? `Bestellung von ${o.customer}` : 'Deine Bestellung'}</h2><span class="soft">${nr(o)}, ${new Date(o.created_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr</span></div>
+    <div class="row">${team() && kopf(o.customer)}<h2>${v ? team() ? `${o.customer} will verkaufen` : 'Dein Verkauf' : team() ? `Bestellung von ${o.customer}` : 'Deine Bestellung'}</h2><span class="soft">${nr(o)}, ${new Date(o.created_at).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })} Uhr</span></div>
     ${o.status === 'storniert' ? h`<div class="stand"><b>Storniert</b></div>` : h`<div class="status s${at} ${v ? 'drei' : ''}"><ol>${steps.map((s, i) => h`<li class="${i < at || o.status === 'geliefert' ? 'fertig' : i === at ? 'jetzt' : ''}" ${i === at ? new Raw('aria-current="step"') : ''}><span class="slot">${pic({ icon: STEP[v ? 'verkauf' : hol ? 'abholung' : 'koordinaten'][i] })}</span><b>${label({ ...o, status: s })}</b></li>`)}</ol>
       ${!v && !done(o) && h`<p>Aktuelle Lieferzeit: <b>${o.eta || 'noch offen'}</b></p>`}</div>`}
+    ${neinHtml(o)}
     ${mein && !v && o.status === 'geliefert' && danke(o)}
-    ${hol && !v && o.status === 'unterwegs' && o.locker && h`<div class="fach"><b>Schließfach ${o.locker}</b><span>${S.st.settings.pickup_place}</span><p>${mein ? 'Dein Paket liegt hier. Leg deine Bezahlung einfach da rein:' : `${o.customer} legt die Bezahlung hier rein:`} ${dia(o.price + (o.tip || 0))}</p></div>`}
+    ${hol && !v && o.status === 'unterwegs' && o.locker && h`<div class="fach"><b>Schließfach ${o.locker}</b><span>${S.st.settings.pickup_place}</span><p>${mein ? 'Dein Paket liegt hier. Leg deine Bezahlung einfach da rein:' : `${o.customer} legt die Bezahlung hier rein:`} ${dia(o.price + (o.tip || 0))}</p>${itemsHtml(o.pay_items)}</div>`}
     ${team() && hol && !v && ['vorbereitung', 'unterwegs'].includes(o.status) && faecher(o)}
     ${team() && next && o.status !== 'neu' && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="${next[0]}">${next[1]}</button>`}
     ${team() && o.status === 'neu' && o.offer == null && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="angenommen">${v ? 'Verkauf annehmen' : 'Bestellung annehmen'}</button>`}
     ${o.discount > 0 && h`<p class="mit-rabatt"><b>Rabattcode eingelöst</b><span class="code">${o.coupon}</span><span>${num(o.discount)} ${o.discount === 1 ? 'Dia' : 'Dias'} gespart</span></p>`}
     <table class="lines">${o.lines.map(l => h`<tr><td><div class="slot">${pic(S.items.get(l.item_id))}</div></td><td><b>${num(l.qty * l.amount)}×</b> ${l.name}${l.ench && h`<div class="sm vz-text">${l.ench}</div>`}<div class="soft sm">${dia(l.price)} ${l.amount > 1 ? `pro ${l.amount} Stück` : 'pro Stück'}</div>${neuPreis(o, l)}</td><td>${dia(l.sum)}</td></tr>`)}
-      ${o.discount > 0 && h`<tr><td></td><td>Rabatt (${o.coupon})</td><td>−${dia(o.discount)}</td></tr>`}${o.fee > 0 && h`<tr><td></td><td>Lieferung zu Koordinaten</td><td>${dia(o.fee)}</td></tr>`}${o.tip > 0 && h`<tr><td></td><td>Trinkgeld</td><td>${dia(o.tip)}</td></tr>`}<tr class="sum"><td></td><td>${o.price !== o.list_price - o.discount + o.fee ? h`Verhandelter Preis <span class="alt-preis">${num(o.list_price - o.discount + o.fee)}</span>` : v ? team() ? 'Du zahlst' : 'Du bekommst' : 'Zu zahlen'}</td><td>${diaS(o.price + (o.tip || 0))}</td></tr>${(o.tip_items || []).map(t => h`<tr><td><div class="slot">${pic(S.items.get(t.item_id))}</div></td><td>${num(t.qty)}× ${t.name}<br><span class="soft">Trinkgeld</span></td><td></td></tr>`)}</table>
+      ${o.discount > 0 && h`<tr><td></td><td>Rabatt (${o.coupon})</td><td>−${dia(o.discount)}</td></tr>`}${o.fee > 0 && h`<tr><td></td><td>Lieferung zu Koordinaten</td><td>${dia(o.fee)}</td></tr>`}${o.tip > 0 && h`<tr><td></td><td>Trinkgeld</td><td>${dia(o.tip)}</td></tr>`}<tr class="sum"><td></td><td>${o.price !== o.list_price - o.discount + o.fee ? h`Verhandelter Preis <span class="alt-preis">${num(o.list_price - o.discount + o.fee)}</span>` : v ? team() ? 'Du zahlst' : 'Du bekommst' : 'Zu zahlen'}</td><td>${diaS(o.price + (o.tip || 0))}</td></tr>${(o.pay_items || []).map(t => h`<tr><td><div class="slot">${pic(S.items.get(t.item_id))}</div></td><td>${num(t.qty)}× ${t.name}<br><span class="soft">Bezahlung</span></td><td></td></tr>`)}${(o.tip_items || []).map(t => h`<tr><td><div class="slot">${pic(S.items.get(t.item_id))}</div></td><td>${num(t.qty)}× ${t.name}<br><span class="soft">Trinkgeld</span></td><td></td></tr>`)}</table>
     <dl class="info"><dt>Übergabe</dt><dd>${v ? 'Items hinbringen' + (S.st.settings.pickup_place ? ` (${S.st.settings.pickup_place})` : ', den Ort sagt der Shop im Chat') : c ? `${c.dim}: X ${c.x}${c.y !== '' ? `, Y ${c.y}` : ''}, Z ${c.z}` : 'Abholen' + (S.st.settings.pickup_place ? ` (${S.st.settings.pickup_place})` : '')}</dd>${o.wish_time && h`<dt>Wunschzeit</dt><dd>${o.wish_time}</dd>`}</dl>
-    ${o.status === 'neu' && h`<div class="deal">${o.offer != null ? o.offer_by === me ? h`<p>Dein Vorschlag: ${diaS(o.offer)} Jetzt ist ${me === 'shop' ? o.customer : 'der Shop'} dran.</p>` : h`<div class="row"><p>${o.offer_by === 'shop' ? 'Der Shop' : o.customer} schlägt vor: ${diaS(o.offer)}</p><span class="row push"><button class="btn" data-act="deal" data-y="1" data-id="${o.id}" data-n="${o.offer}">Annehmen</button><button class="btn leer" data-act="deal" data-id="${o.id}" data-n="${o.offer}">Ablehnen</button></span></div>` : h`<p><b>Verhandeln:</b> Schlag einen anderen Gesamtpreis vor.</p>`}
+    ${o.status === 'neu' && (team() || !neinHtml(o)) && h`<div class="deal">${o.offer != null ? o.offer_by === me ? h`<p>Dein Vorschlag: ${diaS(o.offer)}</p>${itemsHtml(o.offer_items)}<p>Jetzt ist ${me === 'shop' ? o.customer : 'der Shop'} dran.</p>` : h`<div class="row"><div><p>${o.offer_by === 'shop' ? 'Der Shop' : o.customer} schlägt vor: ${diaS(o.offer)}</p>${itemsHtml(o.offer_items)}</div><span class="row push"><button class="btn" data-act="deal" data-y="1" data-id="${o.id}" data-n="${o.offer}">Annehmen</button><button class="btn rot" data-act="deal" data-id="${o.id}" data-n="${o.offer}">Nein</button></span></div>` : h`<p><b>Verhandeln:</b> Schlag einen anderen Gesamtpreis vor.</p>`}
       <form class="schreib" data-form="offer" data-id="${o.id}"><input type="number" min="0" name="n" id="offer-${o.id}" data-keep required placeholder="Dias" aria-label="Dein Vorschlag in Dias"><button class="btn alt">Vorschlagen</button></form></div>`}
     ${team() && !v && !done(o) && h`<form class="schreib" data-form="eta" data-id="${o.id}"><input name="eta" id="eta-${o.id}" data-keep maxlength="60" placeholder="Lieferzeit, z. B. heute 19 Uhr" aria-label="Lieferzeit"><button class="btn alt">Zeit setzen</button></form>`}
     ${o.status === 'unterwegs' && mein && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="geliefert">${hol ? 'Ich habe es abgeholt' : 'Ist bei mir angekommen'}</button>`}
@@ -500,7 +520,7 @@ function peopleView() {
   return h`<section class="panel offenzu ${e.is_open ? '' : 'zu'}"><div><h2>Der Shop ist ${e.is_open ? 'offen' : 'geschlossen'}</h2><p class="soft">${e.is_open ? 'Alle auf der Liste können bestellen.' : 'Gerade kann niemand bestellen.'}</p></div><button class="btn ${e.is_open ? 'rot' : ''}" data-act="offen">${e.is_open ? 'Shop schließen' : 'Shop öffnen'}</button></section>
   <div class="cols"><div class="stack">${s.requests.length > 0 && h`<section class="panel"><h2>Wollen rein</h2>${s.requests.map(r => h`<div class="row">${kopf(r.name)}<div><b>${r.name}</b>${r.note && h`<div class="soft sm">${r.note}</div>`}</div><span class="row push"><button class="btn" data-act="req" data-y="1" data-id="${r.id}">Reinlassen</button><button class="btn leer" data-act="req" data-id="${r.id}">Nein</button></span></div>`)}</section>`}
     <section class="panel"><div class="row"><h2>Wer reindarf</h2><button class="btn leer push" data-act="pwzeigen">${S.pw ? 'Passwörter verstecken' : 'Passwörter zeigen'}</button></div>${s.members.map(m => h`<div class="person ${m.active ? '' : 'aus'}">${kopf(m.name)}<div><b>${m.name}</b> ${m.owner ? h`<span class="owner">Owner</span>` : m.role === 'team' ? h`<span class="owner team">Team</span>` : ''}${!m.active && h` <span class="pct">Gesperrt</span>`}
-      <div class="soft sm">${m.owner ? 'Darf alles' : m.role === 'team' ? 'Bestellungen und Chat' + (m.can_price ? ', Preise und Items' : '') : 'Shop und eigene Bestellungen'}, ${m.last_seen ? 'zuletzt da am ' + new Date(m.last_seen).toLocaleDateString('de-DE') : 'war noch nie da'}</div>${!m.owner && (m.has_pass ? S.pw && h`<div class="pw">Passwort: <b>${m.pass || 'neu vergeben unter Ändern'}</b></div>` : h`<div class="err sm">Braucht noch ein Passwort. Klick auf Ändern.</div>`)}</div>
+      <div class="soft sm">${m.owner ? 'Darf alles' : m.role === 'team' ? 'Bestellungen und Chat' + (m.can_price ? ', Preise und Items' : '') : 'Shop und eigene Bestellungen'}, ${m.last_seen ? 'zuletzt da am ' + new Date(m.last_seen).toLocaleDateString(LOC) : 'war noch nie da'}</div>${!m.owner && (m.has_pass ? S.pw && h`<div class="pw">Passwort: <b>${m.pass || 'neu vergeben unter Ändern'}</b></div>` : h`<div class="err sm">Braucht noch ein Passwort. Klick auf Ändern.</div>`)}</div>
       <span class="row push"><button class="btn leer" data-act="member" data-id="${m.id}">Ändern</button>${!m.owner && h`<button class="btn leer" data-act="sperr" data-id="${m.id}">${m.active ? 'Sperren' : 'Entsperren'}</button><button class="btn rot" data-act="del-member" data-id="${m.id}">Kicken</button>`}</span></div>`)}</section></div>
     <div class="stack"><form class="panel" data-form="new-member"><h2>Jemanden hinzufügen</h2><label class="f">Minecraft-Username<input name="name" id="nm-name" data-keep required maxlength="20" autocomplete="off"></label>${roleSel('kunde', false)}<label class="f">Eigenes Passwort<input name="pass" id="nm-pass" data-keep required minlength="4" maxlength="60" autocomplete="off"><small>Mindestens 4 Zeichen, im Team 8. Damit loggt sich nur diese Person ein.</small></label><p class="err" role="alert"></p><button class="btn">Hinzufügen</button></form>
     <form class="panel" data-form="settings"><h2>Abholen und Liefern</h2><div class="row"><div><b>Abholen ist ${e.pickup_on ? 'an' : 'aus'}</b><div class="soft sm">${e.pickup_on ? 'Man kann abholen oder liefern lassen.' : 'Gerade wird nur geliefert.'}</div></div><button type="button" class="btn push ${e.pickup_on ? 'rot' : ''}" data-act="abhol">${e.pickup_on ? 'Ausschalten' : 'Einschalten'}</button></div><label class="f">Abholort<input name="pickup_place" id="e-ort" data-keep maxlength="120" value="${e.pickup_place}" placeholder="z. B. am Spawn"></label><p class="soft">Lieferung zu Koordinaten kostet immer ${dia(e.delivery_fee)} extra.</p><p class="err" role="alert"></p><button class="btn">Speichern</button></form></div></div>`;
@@ -518,6 +538,7 @@ function editMember(m) {
 const patch = async (ids, p) => { await call('items_patch', { p_ids: ids, p_patch: p }); await sync(); };
 const sure = (t, yes, act) => { openDlg(h`<div class="dlg">${top(t)}<p class="err" role="alert"></p><div class="row"><button class="btn rot" id="yes">${yes}</button><button class="btn leer" data-act="close">Abbrechen</button></div></div>`); $('#yes').onclick = e => run(e.target, async () => { await act(); dlg.close(); }); };
 const A = {
+  sprache: d => setzeSprache(d.l),
   menu: () => menu(),
   offen: async () => { const e = S.st.settings; ton.offen(!e.is_open); try { await call('settings', { p_set: { ...e, is_open: !e.is_open } }); } catch (x) { ton.offen(e.is_open); throw x; } await sync(); toast(S.st.settings.is_open ? 'Der Shop ist offen.' : 'Der Shop ist geschlossen.'); },
   abhol: async () => { const e = S.st.settings; await call('settings', { p_set: { ...e, pickup_on: !e.pickup_on } }); await sync(); toast(S.st.settings.pickup_on ? 'Abholen ist an.' : 'Abholen ist aus, es wird nur geliefert.'); },
@@ -540,20 +561,20 @@ const A = {
   einloesen: d => { if (!S.cart.size) return toast('Leg erst etwas in den Warenkorb.'); checkout(); A.code(d); $('#co-codes').scrollIntoView({ block: 'center' }); },
   code: d => { const c = dlg.querySelector('[name=code]'); c.value = codeAus(c.value) === d.code ? '' : d.code; coSum(); },
   'del-code': d => sure(`Rabattcode ${d.code} löschen?`, 'Löschen', async () => { await call('coupon_delete', { p_code: d.code }); await sync(); }),
-  tiadd: d => { if (S.tipItems.size >= 5) return toast('Höchstens 5 verschiedene Items als Trinkgeld.'); S.tipItems.set(+d.id, 1); $('#tq').value = ''; tipSuche(); tipItems(); const e = $(`#tip-items [data-id="${+d.id}"]`); e?.focus(); e?.select?.(); },
-  tiweg: d => { S.tipItems.delete(+d.id); tipItems(); },
+  miadd: d => { const w = d.w, m = S.mit[w]; if (m.size >= 5) return toast('Höchstens 5 verschiedene Items.'); m.set(+d.id, 1); $(`#${w}-q`).value = ''; mitSuche(w); mitItems(w); const e = $(`#${w}-items [data-id="${+d.id}"]`); e?.focus(); e?.select?.(); },
+  miweg: d => { S.mit[d.w].delete(+d.id); mitItems(d.w); },
   tip: d => { dlg.querySelector('[name=tip]').value = +d.n || ''; coSum(); },
   mehr: d => { const v = Math.floor(+dlg.querySelector('[name=qty]').value || 0); setQty(+d.n === 64 && v === 1 ? 64 : v + +d.n); },
   ench: d => {
     const x = ench().find(e => e.k === d.k), l = +d.l;
-    if (wahl[x.k] === l) delete wahl[x.k]; else wahl[x.k] = l;
+    if (wahl[x.k] === l && !x.ps) delete wahl[x.k]; else wahl[x.k] = l;
     // Was im Spiel nicht zusammengeht, ist gesperrt, bis man das andere wieder abwählt
     const gegen = Object.fromEntries(ench().map(y => [y.k, ench().find(z => z.k !== y.k && wahl[z.k] && z.x.some(g => y.x.includes(g)))]));
     for (const b of dlg.querySelectorAll('[data-act=ench]')) { b.setAttribute('aria-pressed', String(wahl[b.dataset.k] === +b.dataset.l)); b.disabled = !!gegen[b.dataset.k]; }
     for (const e of dlg.querySelectorAll('[data-zu]')) { const g = gegen[e.dataset.zu]; e.hidden = !g; e.textContent = g ? `Geht nicht mit ${g.n}` : ''; }
     sumUp(dlg.querySelector('[name=qty]'));
   },
-  plus: d => { menge(d.id, (S.cart.get(String(d.id)) || 0) + 1); coNeu(); tile(+d.id); },
+  plus: d => { const k = ckey(+d.id, start(S.items.get(+d.id))); menge(k, (S.cart.get(k) || 0) + 1); coNeu(); tile(+d.id); },
   close: () => dlg.close(), checkout: () => checkout(), edit: d => editItem(d.id && S.items.get(+d.id)),
   'del-item': d => sure(`"${S.items.get(+d.id).name}" wirklich löschen?`, 'Löschen', async () => { await call('item_delete', { p_id: +d.id }); await sync(); }),
   order: d => openOrder(d.id ? +d.id : null),
@@ -572,7 +593,7 @@ const F = {
   add: async (f, d) => { menge(ckey(+d.id, wahl), +f.qty); dlg.close(); tile(+d.id); },
   item: async (f, d) => { await call('item_save', { p_item: { id: d.id ? +d.id : null, name: f.name, category: f.category, icon: editIcon, price: +f.price, amount: +f.amount, stock: f.stock === '' ? null : +f.stock, visible: !!f.visible } }); dlg.close(); await sync(); if (!d.id) { order = null; fillGrid(true); } toast('Gespeichert.'); },
   order: async f => {
-    const id = await call('order', { p_cart: [...S.cart].map(([k, qty]) => { const t = teile(k); return { id: t.id, qty, ench: t.e || {} }; }), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: '', p_note: f.note, p_offer: f.preis === 'eigen' ? +f.offer : null, p_tip: +f.tip || 0, p_code: f.preis === 'eigen' ? '' : codeAus(f.code), p_tip_items: [...S.tipItems].map(([id, qty]) => ({ id, qty })) });
+    const id = await call('order', { p_cart: [...S.cart].map(([k, qty]) => { const t = teile(k); return { id: t.id, qty, ench: t.e || {} }; }), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: '', p_note: f.note, p_offer: f.preis === 'eigen' ? +f.offer : null, p_tip: +f.tip || 0, p_code: f.preis === 'eigen' ? '' : codeAus(f.code), p_tip_items: mitListe('tip'), p_offer_items: f.preis === 'eigen' ? mitListe('pay') : [] });
     S.cart.clear(); dlg.close(); S.view = 'orders'; await sync(); S.boardFilter = 'offen'; S.order = +id; paint(); scrollTo(0, 0); ton.play('bestellt'); regen(); toast('Bestellt! Schreib im Chat, wenn noch was ist.');
   },
   sell: async (f, d) => {
@@ -607,7 +628,7 @@ const C = {
   },
   price: async e => { if (e.value === '' || !e.checkValidity()) throw new Error('Gib einen Preis ab 0 Dias ein.'); await patch([+e.dataset.id], { price: +e.value }); mark(e); }, vis: async e => patch([+e.dataset.id], { visible: e.checked }),
   zeig: e => { for (const i of e.form.querySelectorAll('[name=pass]')) i.type = e.checked ? 'text' : 'password'; },
-  tiq: e => { S.tipItems.set(+e.dataset.id, Math.min(9999, Math.max(1, Math.floor(+e.value || 1)))); tipItems(); },
+  miq: e => { const w = e.dataset.w; S.mit[w].set(+e.dataset.id, Math.min(9999, Math.max(1, Math.floor(+e.value || 1)))); mitItems(w); },
   sum: sumUp, dv: coSum, tip: coSum, cq: e => { const id = e.dataset.k, q = Math.min(+e.max, Math.floor(+e.value || 0)); if (q > 0) S.cart.set(id, q); else S.cart.delete(id); cart(); tile(teile(id).id); if (!S.cart.size) return dlg.close(); coNeu(); },
   icon: e => { editIcon = e.value.trim(); dlg.querySelector('.err').textContent = ''; preview(editIcon); }, file: async e => { if (!e.files[0]) return; editIcon = await shrink(e.files[0]).catch(() => { throw new Error('Das Bild lässt sich nicht öffnen.'); }); preview(editIcon); },
 };
@@ -617,15 +638,16 @@ async function run(el, f) { const b = el?.closest('button') || el?.querySelector
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) run(b, () => A[b.dataset.act](b.dataset)); else if (e.target === dlg) dlg.close(); });
 document.addEventListener('submit', e => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); const o = f.querySelector('.err'); if (o) o.textContent = ''; run(f, () => F[f.dataset.form](Object.fromEntries(new FormData(f)), f.dataset, f)); });
 document.addEventListener('change', e => { const k = e.target.dataset.ch; if (k) run(null, () => C[k](e.target)); });
-let qT; document.addEventListener('input', e => { if (e.target.id === 'tq') tipSuche(); else if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); scrollTo(0, 0); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); else if (e.target.dataset.ch === 'tip') coSum(); });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.id === 'tq' || e.target.name === 'code' || e.target.dataset?.ch === 'tiq')) { e.preventDefault(); e.target.id === 'tq' ? $('#tip-treffer button')?.click() : e.target.blur(); } });
+let qT; document.addEventListener('input', e => { if (e.target.dataset.mit) mitSuche(e.target.dataset.mit); else if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); scrollTo(0, 0); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); else if (e.target.dataset.ch === 'tip') coSum(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.dataset?.mit || e.target.name === 'code' || e.target.dataset?.ch === 'miq')) { e.preventDefault(); e.target.dataset.mit ? $(`#${e.target.dataset.mit}-treffer button`)?.click() : e.target.blur(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.ch === 'price') e.target.blur(); });
 
 /* ---------- Los ---------- */
 (async () => {
   try {
+    await ladeNamen();
     S.info = await rpc('duso_info');
     if (S.token && !S.info.setup) { try { await enter(); return; } catch (e) { if (e.message !== 'SESSION') throw e; S.token = null; S.st = null; } }
     gate();
   } catch (e) { console.error(e); app.innerHTML = h`<p class="laden">${e.message || 'Der Shop lädt nicht.'}</p>`.s; }
-})();
+})().finally(() => { if (nachUpdate) { nachUpdate.classList.add('fertig'); sessionStorage.setItem('duso.gezeigt', 1); setTimeout(() => nachUpdate.remove(), 700); } });

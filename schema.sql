@@ -27,54 +27,57 @@ alter table shop.settings add column if not exists pickup_on boolean not null de
 -- Verzauberungen: k = Name im Spiel, max = höchste Stufe, p = Dias pro Stufe, on = passt auf welche Items, x = schließt sich gegenseitig aus
 alter table shop.settings add column if not exists enchants jsonb not null default '[]';
 update shop.settings set enchants = '[
-  {"k": "protection", "n": "Schutz", "max": 4, "p": 3, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
-  {"k": "fire_protection", "n": "Feuerschutz", "max": 4, "p": 2, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
-  {"k": "blast_protection", "n": "Explosionsschutz", "max": 4, "p": 2, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
-  {"k": "projectile_protection", "n": "Schusssicher", "max": 4, "p": 2, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
-  {"k": "thorns", "n": "Dornen", "max": 3, "p": 4, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": []},
-  {"k": "respiration", "n": "Atmung", "max": 3, "p": 3, "on": "(_helmet$)|:enchanted_book$", "x": []},
-  {"k": "aqua_affinity", "n": "Wasseraffinität", "max": 1, "p": 4, "on": "(_helmet$)|:enchanted_book$", "x": []},
-  {"k": "swift_sneak", "n": "Huschen", "max": 3, "p": 8, "on": "(_leggings$)|:enchanted_book$", "x": []},
-  {"k": "feather_falling", "n": "Federfall", "max": 4, "p": 3, "on": "(_boots$)|:enchanted_book$", "x": []},
-  {"k": "depth_strider", "n": "Wasserläufer", "max": 3, "p": 4, "on": "(_boots$)|:enchanted_book$", "x": ["boden"]},
-  {"k": "frost_walker", "n": "Eisläufer", "max": 2, "p": 6, "on": "(_boots$)|:enchanted_book$", "x": ["boden"]},
-  {"k": "soul_speed", "n": "Seelenläufer", "max": 3, "p": 6, "on": "(_boots$)|:enchanted_book$", "x": []},
-  {"k": "sharpness", "n": "Schärfe", "max": 5, "p": 3, "on": "(_(sword|axe)$)|:enchanted_book$", "x": ["schaden"]},
-  {"k": "smite", "n": "Bann", "max": 5, "p": 2, "on": "(_(sword|axe)$|:mace$)|:enchanted_book$", "x": ["schaden"]},
-  {"k": "bane_of_arthropods", "n": "Nemesis der Gliederfüßer", "max": 5, "p": 2, "on": "(_(sword|axe)$|:mace$)|:enchanted_book$", "x": ["schaden"]},
-  {"k": "looting", "n": "Plünderung", "max": 3, "p": 5, "on": "(_sword$)|:enchanted_book$", "x": []},
-  {"k": "fire_aspect", "n": "Verbrennung", "max": 2, "p": 5, "on": "(_sword$|:mace$)|:enchanted_book$", "x": []},
-  {"k": "knockback", "n": "Rückstoß", "max": 2, "p": 2, "on": "(_sword$)|:enchanted_book$", "x": []},
-  {"k": "sweeping_edge", "n": "Schwungkraft", "max": 3, "p": 3, "on": "(_sword$)|:enchanted_book$", "x": []},
-  {"k": "efficiency", "n": "Effizienz", "max": 5, "p": 3, "on": "(_(pickaxe|axe|shovel|hoe)$|:shears$)|:enchanted_book$", "x": []},
-  {"k": "fortune", "n": "Glück", "max": 3, "p": 6, "on": "(_(pickaxe|axe|shovel|hoe)$)|:enchanted_book$", "x": ["abbau"]},
-  {"k": "silk_touch", "n": "Behutsamkeit", "max": 1, "p": 12, "on": "(_(pickaxe|axe|shovel|hoe)$)|:enchanted_book$", "x": ["abbau"]},
-  {"k": "power", "n": "Stärke", "max": 5, "p": 3, "on": "(:bow$)|:enchanted_book$", "x": []},
-  {"k": "punch", "n": "Schlag", "max": 2, "p": 3, "on": "(:bow$)|:enchanted_book$", "x": []},
-  {"k": "flame", "n": "Flamme", "max": 1, "p": 6, "on": "(:bow$)|:enchanted_book$", "x": []},
-  {"k": "infinity", "n": "Unendlichkeit", "max": 1, "p": 12, "on": "(:bow$)|:enchanted_book$", "x": ["bogen"]},
-  {"k": "quick_charge", "n": "Schnellladen", "max": 3, "p": 3, "on": "(:crossbow$)|:enchanted_book$", "x": []},
-  {"k": "multishot", "n": "Mehrfachschuss", "max": 1, "p": 6, "on": "(:crossbow$)|:enchanted_book$", "x": ["armbrust"]},
-  {"k": "piercing", "n": "Durchschuss", "max": 4, "p": 2, "on": "(:crossbow$)|:enchanted_book$", "x": ["armbrust"]},
-  {"k": "loyalty", "n": "Treue", "max": 3, "p": 5, "on": "(:trident$)|:enchanted_book$", "x": ["treue"]},
-  {"k": "channeling", "n": "Entladung", "max": 1, "p": 12, "on": "(:trident$)|:enchanted_book$", "x": ["blitz"]},
-  {"k": "riptide", "n": "Sog", "max": 3, "p": 8, "on": "(:trident$)|:enchanted_book$", "x": ["treue", "blitz"]},
-  {"k": "impaling", "n": "Harpune", "max": 5, "p": 3, "on": "(:trident$)|:enchanted_book$", "x": ["schaden"]},
-  {"k": "density", "n": "Dichte", "max": 5, "p": 5, "on": "(:mace$)|:enchanted_book$", "x": ["schaden"]},
-  {"k": "breach", "n": "Durchbruch", "max": 4, "p": 5, "on": "(:mace$)|:enchanted_book$", "x": ["schaden"]},
-  {"k": "wind_burst", "n": "Windstoß", "max": 3, "p": 15, "on": "(:mace$)|:enchanted_book$", "x": []},
-  {"k": "luck_of_the_sea", "n": "Glück des Meeres", "max": 3, "p": 3, "on": "(:fishing_rod$)|:enchanted_book$", "x": []},
-  {"k": "lure", "n": "Köder", "max": 3, "p": 3, "on": "(:fishing_rod$)|:enchanted_book$", "x": []},
-  {"k": "unbreaking", "n": "Haltbarkeit", "max": 3, "p": 4, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": []},
-  {"k": "mending", "n": "Reparatur", "max": 1, "p": 20, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": ["bogen"]},
-  {"k": "binding_curse", "n": "Fluch der Bindung", "max": 1, "p": 2, "on": "(_(helmet|chestplate|leggings|boots)$|:elytra$)|:enchanted_book$", "x": []},
-  {"k": "vanishing_curse", "n": "Fluch des Verschwindens", "max": 1, "p": 2, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": []}
+  {"k": "protection", "n": "Schutz", "max": 4, "p": 7, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
+  {"k": "fire_protection", "n": "Feuerschutz", "max": 4, "p": 5, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
+  {"k": "blast_protection", "n": "Explosionsschutz", "max": 4, "p": 5, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
+  {"k": "projectile_protection", "n": "Schusssicher", "max": 4, "p": 5, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": ["schutz"]},
+  {"k": "thorns", "n": "Dornen", "max": 3, "p": 6, "on": "(_(helmet|chestplate|leggings|boots)$)|:enchanted_book$", "x": []},
+  {"k": "respiration", "n": "Atmung", "max": 3, "p": 6, "on": "(_helmet$)|:enchanted_book$", "x": []},
+  {"k": "aqua_affinity", "n": "Wasseraffinität", "max": 1, "p": 8, "on": "(_helmet$)|:enchanted_book$", "x": []},
+  {"k": "swift_sneak", "n": "Huschen", "max": 3, "p": 10, "on": "(_leggings$)|:enchanted_book$", "x": []},
+  {"k": "feather_falling", "n": "Federfall", "max": 4, "p": 6, "on": "(_boots$)|:enchanted_book$", "x": []},
+  {"k": "depth_strider", "n": "Wasserläufer", "max": 3, "p": 7, "on": "(_boots$)|:enchanted_book$", "x": ["boden"]},
+  {"k": "frost_walker", "n": "Eisläufer", "max": 2, "p": 8, "on": "(_boots$)|:enchanted_book$", "x": ["boden"]},
+  {"k": "soul_speed", "n": "Seelenläufer", "max": 3, "p": 8, "on": "(_boots$)|:enchanted_book$", "x": []},
+  {"k": "sharpness", "n": "Schärfe", "max": 5, "p": 6, "on": "(_(sword|axe)$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "smite", "n": "Bann", "max": 5, "p": 5, "on": "(_(sword|axe)$|:mace$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "bane_of_arthropods", "n": "Nemesis der Gliederfüßer", "max": 5, "p": 5, "on": "(_(sword|axe)$|:mace$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "looting", "n": "Plünderung", "max": 3, "p": 9, "on": "(_sword$)|:enchanted_book$", "x": []},
+  {"k": "fire_aspect", "n": "Verbrennung", "max": 2, "p": 8, "on": "(_sword$|:mace$)|:enchanted_book$", "x": []},
+  {"k": "knockback", "n": "Rückstoß", "max": 2, "p": 5, "on": "(_sword$)|:enchanted_book$", "x": []},
+  {"k": "sweeping_edge", "n": "Schwungkraft", "max": 3, "p": 6, "on": "(_sword$)|:enchanted_book$", "x": []},
+  {"k": "efficiency", "n": "Effizienz", "max": 5, "p": 6, "on": "(_(pickaxe|axe|shovel|hoe)$|:shears$)|:enchanted_book$", "x": []},
+  {"k": "fortune", "n": "Glück", "max": 3, "p": 10, "on": "(_(pickaxe|axe|shovel|hoe)$)|:enchanted_book$", "x": ["abbau"]},
+  {"k": "silk_touch", "n": "Behutsamkeit", "max": 1, "p": 25, "on": "(_(pickaxe|axe|shovel|hoe)$)|:enchanted_book$", "x": ["abbau"]},
+  {"k": "power", "n": "Stärke", "max": 5, "p": 6, "on": "(:bow$)|:enchanted_book$", "x": []},
+  {"k": "punch", "n": "Schlag", "max": 2, "p": 6, "on": "(:bow$)|:enchanted_book$", "x": []},
+  {"k": "flame", "n": "Flamme", "max": 1, "p": 15, "on": "(:bow$)|:enchanted_book$", "x": []},
+  {"k": "infinity", "n": "Unendlichkeit", "max": 1, "p": 30, "on": "(:bow$)|:enchanted_book$", "x": ["bogen"]},
+  {"k": "quick_charge", "n": "Schnellladen", "max": 3, "p": 6, "on": "(:crossbow$)|:enchanted_book$", "x": []},
+  {"k": "multishot", "n": "Mehrfachschuss", "max": 1, "p": 15, "on": "(:crossbow$)|:enchanted_book$", "x": ["armbrust"]},
+  {"k": "piercing", "n": "Durchschuss", "max": 4, "p": 5, "on": "(:crossbow$)|:enchanted_book$", "x": ["armbrust"]},
+  {"k": "loyalty", "n": "Treue", "max": 3, "p": 7, "on": "(:trident$)|:enchanted_book$", "x": ["treue"]},
+  {"k": "channeling", "n": "Entladung", "max": 1, "p": 25, "on": "(:trident$)|:enchanted_book$", "x": ["blitz"]},
+  {"k": "riptide", "n": "Sog", "max": 3, "p": 9, "on": "(:trident$)|:enchanted_book$", "x": ["treue", "blitz"]},
+  {"k": "impaling", "n": "Harpune", "max": 5, "p": 6, "on": "(:trident$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "density", "n": "Dichte", "max": 5, "p": 6, "on": "(:mace$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "breach", "n": "Durchbruch", "max": 4, "p": 7, "on": "(:mace$)|:enchanted_book$", "x": ["schaden"]},
+  {"k": "wind_burst", "n": "Windstoß", "max": 3, "p": 10, "on": "(:mace$)|:enchanted_book$", "x": []},
+  {"k": "luck_of_the_sea", "n": "Glück des Meeres", "max": 3, "p": 6, "on": "(:fishing_rod$)|:enchanted_book$", "x": []},
+  {"k": "lure", "n": "Köder", "max": 3, "p": 6, "on": "(:fishing_rod$)|:enchanted_book$", "x": []},
+  {"k": "unbreaking", "n": "Haltbarkeit", "max": 3, "p": 8, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": []},
+  {"k": "mending", "n": "Reparatur", "max": 1, "p": 30, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": ["bogen"]},
+  {"k": "binding_curse", "n": "Fluch der Bindung", "max": 1, "p": 5, "on": "(_(helmet|chestplate|leggings|boots)$|:elytra$)|:enchanted_book$", "x": []},
+  {"k": "vanishing_curse", "n": "Fluch des Verschwindens", "max": 1, "p": 5, "on": "(_(helmet|chestplate|leggings|boots|sword|pickaxe|axe|shovel|hoe)$|:(bow|crossbow|trident|mace|shield|elytra|fishing_rod|shears|flint_and_steel|brush)$)|:enchanted_book$", "x": []}
 ]'
  where id = 1 and enchants = '[]';
 -- Harpune geht im Spiel nicht zusammen mit Schärfe, Bann, Nemesis, Dichte und Durchbruch (wichtig bei Büchern). Preise bleiben.
 update shop.settings set enchants = (select jsonb_agg(case when e->>'k' = 'impaling' then e || '{"x": ["schaden"]}'
     when e->>'k' in ('smite', 'bane_of_arthropods') then jsonb_set(e, '{on}', to_jsonb(replace(e->>'on', '|:mace$)', '|:(mace|club)$)'))) else e end order by o)
   from jsonb_array_elements(enchants) with ordinality t(e, o)) where id = 1;
+
+-- Unheilvolle Flasche: Stufe 1 bis 5. ps = Aufpreis je Stufe zum Preis des Items
+update shop.settings set enchants = enchants || '[{"k": "omen", "n": "Stufe", "max": 5, "p": 0, "ps": [0, 5, 11, 16, 22], "on": "^minecraft:ominous_bottle$", "x": []}]' where id = 1 and not enchants @> '[{"k": "omen"}]';
 
 create table if not exists shop.members (
   id          bigint generated always as identity primary key,
@@ -157,6 +160,8 @@ create table if not exists shop.orders (
 create index if not exists orders_member on shop.orders (member_id);
 alter table shop.orders add column if not exists tip int not null default 0 check (tip between 0 and 1000000);  -- Trinkgeld, kommt zum Preis dazu
 alter table shop.orders add column if not exists tip_items jsonb not null default '[]';  -- Items als Trinkgeld, bringt die Person selbst mit
+alter table shop.orders add column if not exists offer_items jsonb not null default '[]';  -- Items im offenen Preisvorschlag
+alter table shop.orders add column if not exists pay_items jsonb not null default '[]';  -- Items, mit denen nach einem Ja bezahlt wird
 alter table shop.orders add column if not exists locker int check (locker between 1 and 3);  -- Schließfach, in dem die Sachen zum Abholen liegen
 alter table shop.orders add column if not exists done_at timestamptz;  -- wann sie angekommen ist (für die Statistik)
 update shop.orders set done_at = updated_at where status = 'geliefert' and done_at is null;
@@ -211,6 +216,7 @@ drop function if exists public.duso_unlock(text, bigint);
 drop function if exists public.duso_login(text, text, text);
 drop function if exists public.duso_request(text, text, text);
 drop function if exists public.duso_order(text, jsonb, text, jsonb, text, text, int, int, text);
+drop function if exists public.duso_order(text, jsonb, text, jsonb, text, text, int, int, text, jsonb);
 alter table shop.settings drop column if exists general_pass;  -- das gemeinsame Shop-Passwort gibt es nicht mehr
 drop function if exists public.duso_request_answer(text, bigint, boolean);
 
@@ -326,6 +332,7 @@ language plpgsql stable set search_path = shop, public as $$
 declare d jsonb; w record; l int; used text[] := '{}'; g text[]; n int := 0;
 begin
   cost := 0; label := '';
+  if p_key = 'minecraft:ominous_bottle' and coalesce(p_want, '{}') in ('{}', 'null') then p_want := '{"omen": 1}'; end if;  -- hat immer eine Stufe
   if p_want is null or p_want = 'null' or p_want = '{}' then return; end if;
   if jsonb_typeof(p_want) <> 'object' then raise exception 'Die Verzauberung passt nicht.'; end if;
   for d in select e from settings s, jsonb_array_elements(s.enchants) with ordinality t(e, o) where s.id = 1 and p_want ? (e->>'k') order by o loop
@@ -334,7 +341,7 @@ begin
     if l > (d->>'max')::int or not exists (select 1 from unnest(coalesce(vz(p_key), array[coalesce(p_key, '')])) z where z ~ (d->>'on')) then raise exception '"%" geht bei diesem Item nicht.', d->>'n'; end if;
     g := array(select jsonb_array_elements_text(d->'x'));
     if g && used then raise exception '"%" passt nicht zu den anderen Verzauberungen.', d->>'n'; end if;
-    used := used || g; cost := cost + coalesce(vz_fest(p_key), l * (d->>'p')::int);
+    used := used || g; cost := cost + coalesce(vz_fest(p_key), (d->'ps'->>(l - 1))::int, l * (d->>'p')::int);
     label := label || case when label = '' then '' else ', ' end || (d->>'n') || case when (d->>'max')::int > 1 then ' ' || (array['I','II','III','IV','V'])[l] else '' end;
   end loop;
   if n <> (select count(*) from jsonb_object_keys(p_want)) then raise exception 'Diese Verzauberung gibt es nicht.'; end if;
@@ -543,10 +550,10 @@ end $$;
 -- p_cart: [{"id":1,"qty":2,"ench":{"mending":1}}, ...]  Preise rechnet immer die Datenbank aus.
 create or replace function public.duso_order(p_token text, p_cart jsonb, p_delivery text, p_coords jsonb,
   p_wish text, p_note text, p_offer int, p_tip int default 0, p_code text default '',
-  p_tip_items jsonb default '[]') returns bigint
+  p_tip_items jsonb default '[]', p_offer_items jsonb default '[]') returns bigint
 language plpgsql security definer set search_path = shop, extensions, public as $$
 declare m shop.members := me(p_token); s shop.settings; c record; i shop.items;
-        ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int; v record; pr bigint; k shop.coupons; rab int := 0; ti jsonb := '[]';
+        ls jsonb := '[]'; total bigint := 0; f int := 0; co jsonb; oid bigint; r int; v record; pr bigint; k shop.coupons; rab int := 0; ti jsonb := '[]'; oi jsonb := '[]';
 begin
   select * into s from settings;
   if not s.is_open then raise exception 'Der Shop hat gerade zu.'; end if;
@@ -602,6 +609,18 @@ begin
     if i.id is null then raise exception 'Ein Item beim Trinkgeld gibt es nicht mehr.'; end if;
     ti := ti || jsonb_build_object('item_id', i.id, 'name', i.name, 'qty', c.qty);
   end loop;
+  -- Items als Bezahlung gehören zu einem Preisvorschlag, der Shop muss also erst Ja sagen
+  if jsonb_typeof(coalesce(p_offer_items, '[]')) <> 'array' or jsonb_array_length(coalesce(p_offer_items, '[]')) > 5 then
+    raise exception 'Höchstens 5 verschiedene Items anbieten.';
+  end if;
+  if p_offer is null and jsonb_array_length(coalesce(p_offer_items, '[]')) > 0 then raise exception 'Das Angebot passt nicht.'; end if;
+  for c in select (x->>'id')::bigint id, sum((x->>'qty')::int) qty, bool_and(coalesce((x->>'qty')::int, 0) > 0) pos
+             from jsonb_array_elements(coalesce(p_offer_items, '[]')) x group by 1 order by 1 loop
+    if not c.pos or c.qty > 9999 then raise exception 'Das Angebot passt nicht.'; end if;
+    select * into i from items where id = c.id and visible and not gone;
+    if i.id is null then raise exception 'Ein angebotenes Item gibt es nicht mehr.'; end if;
+    oi := oi || jsonb_build_object('item_id', i.id, 'name', i.name, 'qty', c.qty);
+  end loop;
   if btrim(coalesce(p_code, '')) <> '' then
     if p_offer is not null then raise exception 'Rabattcode und eigener Preis gehen nicht zusammen.'; end if;
     select * into k from coupons where code = upper(btrim(p_code)) and member_id = m.id for update;
@@ -609,13 +628,13 @@ begin
     if k.used_at is not null then raise exception 'Dieser Rabattcode ist schon eingelöst.'; end if;
     rab := greatest(0, least(total - 1, (total * k.pct + 99) / 100));  -- aufgerundet, mindestens 1 Dia bleibt
   end if;
-  insert into orders (day_no, member_id, customer, lines, list_price, discount, coupon, fee, price, offer, offer_by, delivery, coords, wish_time, tip, tip_items)
+  insert into orders (day_no, member_id, customer, lines, list_price, discount, coupon, fee, price, offer, offer_by, delivery, coords, wish_time, tip, tip_items, offer_items)
   values ((select coalesce(max(day_no), 0) + 1 from orders where (created_at at time zone 'Europe/Berlin')::date = (now() at time zone 'Europe/Berlin')::date),
           m.id, m.name, ls, total, rab, coalesce(k.code, ''), f, total - rab + f, p_offer, case when p_offer is not null then 'kunde' end,
-          p_delivery, co, left(btrim(coalesce(p_wish, '')), 60), coalesce(p_tip, 0), ti) returning id into oid;
+          p_delivery, co, left(btrim(coalesce(p_wish, '')), 60), coalesce(p_tip, 0), ti, oi) returning id into oid;
   if k.code is not null then update coupons set used_order = oid, used_at = now() where code = k.code; end if;
   perform say(oid, 'kunde', m.name, 'Bestellung aufgegeben', true);
-  if p_offer is not null then perform say(oid, 'kunde', m.name, 'Preisvorschlag: ' || p_offer || ' Dias', true); end if;
+  if p_offer is not null then perform say(oid, 'kunde', m.name, 'Preisvorschlag: ' || p_offer || ' Dias' || case when oi <> '[]' then ' und Items' else '' end, true); end if;
   if btrim(coalesce(p_note, '')) <> '' then perform say(oid, 'kunde', m.name, left(btrim(p_note), 500), false); end if;
   return oid;
 end $$;
@@ -672,7 +691,8 @@ declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
 begin
   if o.status <> 'neu' then raise exception 'Der Preis steht schon fest.'; end if;
   if p_amount is null or p_amount not between 0 and 100000000 then raise exception 'Gib eine Zahl an Dias ein.'; end if;
-  update orders set offer = p_amount, offer_by = side(m) where id = o.id;
+  -- Angebotene Items bleiben beim eigenen neuen Vorschlag dabei, ein Gegenvorschlag vom Shop ist nur in Dias
+  update orders set offer = p_amount, offer_by = side(m), offer_items = case when side(m) = 'kunde' then offer_items else '[]' end where id = o.id;
   perform say(o.id, side(m), m.name, 'Preisvorschlag: ' || p_amount || ' Dias', true);
 end $$;
 
@@ -684,9 +704,11 @@ begin
   if o.status <> 'neu' or o.offer is null then raise exception 'Hier ist kein Vorschlag mehr offen.'; end if;
   if o.offer_by = side(m) then raise exception 'Auf deinen eigenen Vorschlag muss die andere Seite antworten.'; end if;
   if o.offer is distinct from p_amount then raise exception 'Der Vorschlag wurde gerade geändert. Schau nochmal.'; end if;
-  update orders set price = case when p_yes then offer else price end, offer = null, offer_by = null where id = o.id;
+  update orders set price = case when p_yes then offer else price end, pay_items = case when p_yes then offer_items else pay_items end,
+    offer = null, offer_by = null, offer_items = '[]' where id = o.id;
   perform say(o.id, side(m), m.name,
-    case when p_yes then 'Deal! Neuer Preis: ' || p_amount || ' Dias' else p_amount || ' Dias abgelehnt' end, true);
+    case when p_yes then 'Deal! Neuer Preis: ' || p_amount || ' Dias' || case when o.offer_items <> '[]' then ' und Items' else '' end
+      when side(m) = 'shop' then 'Nein, es bleibt bei ' || o.price || ' Dias' else p_amount || ' Dias abgelehnt' end, true);
 end $$;
 
 create or replace function public.duso_status(p_token text, p_order bigint, p_status text) returns void
@@ -717,7 +739,7 @@ begin
       from (select (x->>'item_id')::bigint id, (x->>'qty')::bigint * (x->>'amount')::bigint n from jsonb_array_elements(o.lines) x) l
      where i.id = l.id and i.stock is not null;
   end if;
-  update orders set status = p_status, offer = null, offer_by = null, done_at = case when p_status = 'geliefert' then now() end where id = o.id;
+  update orders set status = p_status, offer = null, offer_by = null, offer_items = '[]', done_at = case when p_status = 'geliefert' then now() end where id = o.id;
   perform say(o.id, side(m), m.name, case when v then case p_status when 'angenommen' then 'Verkauf angenommen' when 'geliefert' then 'Items bekommen und bezahlt' else 'Verkauf storniert' end else case p_status
     when 'angenommen' then 'Bestellung angenommen'
     when 'vorbereitung' then 'Wird gerade vorbereitet'
