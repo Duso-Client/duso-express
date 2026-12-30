@@ -76,7 +76,7 @@ function gate(mode = S.info?.setup ? 'setup' : 'login', msg = '') {
     : h`<form class="ticket" data-form="login"><h2>Einsteigen</h2>${msg && h`<p class="ok">${msg}</p>`}
       <label class="f">Minecraft-Username<input name="name" required maxlength="20" value="${name}" autocomplete="username"></label>
       <label class="f">Dein Passwort<input name="pass" type="password" required autocomplete="current-password"><small>Groß und klein ist egal.</small></label>${ZEIG}
-      <p class="err" role="alert"></p><button class="btn">Einloggen</button>${ls.get('anfrage') ? h`<button type="button" class="btn leer" data-act="gate" data-m="warten">Deine Anfrage ansehen</button>` : h`<button type="button" class="btn leer" data-act="gate" data-m="request">Konto erstellen</button>`}</form>`;
+      <p class="err" role="alert"></p><button class="btn">Einloggen</button>${ls.get('anfrage') ? h`<button type="button" class="btn leer" data-act="gate" data-m="warten">Deine Anfrage ansehen</button>` : h`<button type="button" class="btn leer" data-act="gate" data-m="request">Konto erstellen</button>`}<button type="button" class="link" data-act="regeln">Regeln</button></form>`;
   app.innerHTML = h`<div class="gate">${sprachwahl()}${demo && DEMO}<div class="gate-in"><div><img class="gate-logo" src="logo.svg" alt=""><h1>${S.info?.shop_name || 'Duso Express'}</h1><p class="gate-text">Der Shop für unseren Create-Server. Alle Blöcke, alle Maschinen, bezahlt wird in Dias.</p></div>${form}</div><div class="schweb" aria-hidden="true">${FLOAT.map(k => h`<i>${pic({ icon: k })}</i>`)}</div></div>`.s;
   hydrate(app); app.querySelector('.ticket [autofocus]')?.focus();
 }
@@ -185,10 +185,14 @@ async function importCatalog(say) {
   await sync(); return n;
 }
 
+/* ---------- Regeln ---------- */
+const REGELN = ['Wer bestellt, muss auch bezahlen.', 'Es gibt keine Rückerstattung.', 'Stornieren geht nur, bis deine Bestellung vorbereitet wird.', 'Niemand darf den Shop kopieren.', 'Niemand darf genauso viele Sachen verkaufen wie Duso Express.'];
+const regeln = () => h`<ol class="regeln">${REGELN.map(r => h`<li>${r}</li>`)}</ol>`;
+
 /* ---------- Menü, Dia-Regen, Hintergrund ---------- */
 function menu() {
   openDlg(h`<div class="dlg">${top(S.st.me.name)}
-    <button class="btn rot" data-act="logout">Ausloggen</button></div>`);
+    <button class="btn leer" data-act="regeln">Regeln</button><button class="btn rot" data-act="logout">Ausloggen</button></div>`);
 }
 function regen() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -471,7 +475,7 @@ function checkout() {
     <fieldset class="wieviel"><legend>Trinkgeld</legend><div class="fest">${[0, 5, 10, 20, 32, 64, 100, 250].map(n => h`<button type="button" data-act="tip" data-n="${n}">${n ? dia(n) : 'Keins'}</button>`)}</div>
       <input autocomplete="off" name="tip" type="number" min="0" max="1000000" inputmode="numeric" placeholder="Andere Zahl" aria-label="Trinkgeld in Dias" data-ch="tip">${mitHtml('tip', 'Oder Items als Trinkgeld suchen')}</fieldset>
     <label class="f">Nachricht (wenn du willst)<textarea autocomplete="off" name="note" maxlength="500"></textarea></label><p class="err" role="alert"></p>
-    <dl class="rechnung" id="co-sum"></dl><div class="row"><button class="btn bestell" ${s.is_open ? '' : new Raw('disabled')}>${s.is_open ? 'Bestellen' : 'Shop hat zu'}</button></div></form>`);
+    <dl class="rechnung" id="co-sum"></dl><details class="regel-box"><summary>Beim Bestellen gelten die Regeln</summary>${regeln()}</details><div class="row"><button class="btn bestell" ${s.is_open ? '' : new Raw('disabled')}>${s.is_open ? 'Bestellen' : 'Shop hat zu'}</button></div></form>`);
   coSum();
 }
 // Aufgerundet, damit sich auch kleine Rabatte lohnen. Mindestens 1 Dia bleibt. Rechnet die Datenbank genauso.
@@ -603,6 +607,7 @@ const sure = (t, yes, act) => { openDlg(h`<div class="dlg">${top(t)}<p class="er
 const A = {
   sprache: d => setzeSprache(d.l),
   menu: () => menu(),
+  regeln: () => openDlg(h`<div class="dlg">${top('Regeln')}${regeln()}</div>`),
   offen: async () => { const e = S.st.settings; ton.offen(!e.is_open); try { await call('settings', { p_set: { ...e, is_open: !e.is_open } }); } catch (x) { ton.offen(e.is_open); throw x; } await sync(); toast(S.st.settings.is_open ? 'Der Shop ist offen.' : 'Der Shop ist geschlossen.'); },
   abhol: async () => { const e = S.st.settings; await call('settings', { p_set: { ...e, pickup_on: !e.pickup_on } }); await sync(); toast(S.st.settings.pickup_on ? 'Abholen ist an.' : 'Abholen ist aus, es wird nur geliefert.'); },
   sperr: async d => { const m = S.st.members.find(x => x.id === +d.id); await call('member_save', { p_id: m.id, p_name: m.name, p_role: m.role, p_active: !m.active, p_pass: null, p_can_price: m.can_price }); await sync(); },
