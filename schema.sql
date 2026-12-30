@@ -553,7 +553,10 @@ begin
           'messages', (select coalesce(jsonb_agg(jsonb_build_object('side', x.side, 'author', x.author,
               'body', x.body, 'event', x.is_event, 'at', x.at) order by x.id), '[]') from messages x where x.order_id = o.id)
         ) order by o.id desc)
-      from (select * from orders where m.role <> 'kunde' or member_id = m.id order by id desc limit 200) o), '[]')
+      from (select * from orders where (m.role <> 'kunde' or member_id = m.id)
+        -- Fertige und stornierte sind nach einem Tag bei allen weg. Die Zeile bleibt nur für den Wochenverdienst
+        and (status not in ('geliefert','storniert') or coalesce(done_at, updated_at) > now() - interval '1 day')
+        order by id desc limit 200) o), '[]')
     ,'gutscheine', coalesce((select jsonb_agg(jsonb_build_object('code', code, 'pct', pct, 'order', from_order) order by created_at)
         from coupons where member_id = m.id and used_at is null), '[]')
   ) into r from settings s;
@@ -766,7 +769,7 @@ begin
       from (select (x->>'item_id')::bigint id, (x->>'qty')::bigint * (x->>'amount')::bigint n from jsonb_array_elements(o.lines) x) l
      where i.id = l.id and i.stock is not null;
   end if;
-  update orders set status = p_status, offer = null, offer_by = null, offer_items = '[]', done_at = case when p_status = 'geliefert' then now() end where id = o.id;
+  update orders set status = p_status, offer = null, offer_by = null, offer_items = '[]', done_at = case when p_status in ('geliefert','storniert') then now() end where id = o.id;
   perform say(o.id, side(m), m.name, case when v then case p_status when 'angenommen' then 'Verkauf angenommen' when 'geliefert' then 'Items bekommen und bezahlt' else 'Verkauf storniert' end else case p_status
     when 'angenommen' then 'Bestellung angenommen'
     when 'vorbereitung' then 'Wird gerade vorbereitet'
