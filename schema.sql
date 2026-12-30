@@ -862,8 +862,9 @@ declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order);
 begin
   if o.status in ('geliefert','storniert') then raise exception 'Diese Bestellung ist schon abgeschlossen.'; end if;
   if p_status = 'storniert' then
-    if m.role = 'kunde' and o.status <> 'neu' then
-      raise exception 'Schon angenommen. Schreib in den Chat, wenn du stornieren willst.';
+    -- Kunden: Bestellungen bis zur Vorbereitung, Verkäufe bis zur Annahme
+    if m.role = 'kunde' and o.status <> 'neu' and (v or o.status <> 'angenommen') then
+      raise exception '%', case when v then 'Schon angenommen.' else 'Wird schon vorbereitet.' end || ' Schreib in den Chat, wenn du stornieren willst.';
     end if;
     if not v then perform restock(o.lines); end if;
     update coupons set used_order = null, used_at = null where used_order = o.id;  -- Rabatt gibt es zurück
