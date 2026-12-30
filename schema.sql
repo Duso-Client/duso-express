@@ -191,7 +191,9 @@ create table if not exists shop.coupons (
 );
 alter table shop.orders add column if not exists discount int not null default 0;
 alter table shop.orders add column if not exists coupon text not null default '';
-alter table shop.orders add column if not exists rab_pct int not null default 0;   -- direkt vom Owner gegeben
+alter table shop.orders add column if not exists rab_pct int not null default 0;   -- direkt vom Owner gegeben, in Prozent
+alter table shop.orders add column if not exists rab_dias int not null default 0;  -- und so viele Dias sind das
+update shop.orders set rab_dias = discount, discount = 0 where rab_pct > 0 and rab_dias = 0 and coupon = '' and discount > 0;
 -- Schritt "Wird gerade vorbereitet"
 alter table shop.orders drop constraint if exists orders_status_check;
 alter table shop.orders add constraint orders_status_check check (status in ('neu','angenommen','vorbereitung','unterwegs','geliefert','storniert'));
@@ -317,10 +319,10 @@ $$;
 -- Ändert sich ein Preis, rechnen sich alle offenen Bestellungen mit diesem Item gleich um und es steht im Chat.
 -- Ausgehandelte Preise bleiben. Bei Verzaubertem bleibt der Aufpreis, wie er bestellt wurde.
 create or replace function shop.reprice() returns trigger language plpgsql set search_path = shop, public as $$
-declare o shop.orders; ls jsonb; t bigint; rab bigint;
+declare o shop.orders; ls jsonb; t bigint; rab bigint; dir bigint;
 begin
   for o in select * from orders x where x.kind = 'kauf' and x.status not in ('geliefert','storniert')
-             and x.price = x.list_price - x.discount + x.fee and x.pay_items = '[]'
+             and x.price = x.list_price - x.discount + x.fee - x.rab_dias and x.pay_items = '[]'
              and exists (select 1 from jsonb_array_elements(x.lines) l join neu b on b.id = (l->>'item_id')::bigint join alt a on a.id = b.id where a.price <> b.price)
            order by x.id for update loop
     select jsonb_agg(case when c.p is null then c.l else c.l || jsonb_build_object('price', c.p, 'sum', c.p * (c.l->>'qty')::bigint) end order by c.n),
@@ -332,9 +334,10 @@ begin
           from jsonb_array_elements(o.lines) with ordinality q(l, n)
           left join neu b on b.id = (q.l->>'item_id')::bigint left join alt a on a.id = b.id) c;
     if ls = o.lines or t > 100000000 then continue; end if;
-    rab := case when o.rab_pct > 0 then greatest(0, least(t - 1, (t * o.rab_pct + 99) / 100)) when o.discount = 0 then 0 else coalesce((select greatest(0, least(t - 1, (t * k.pct + 99) / 100)) from coupons k where k.code = o.coupon), least(o.discount, greatest(0, t - 1))) end;
-    update orders set lines = ls, list_price = t, discount = rab, price = t - rab + fee where id = o.id;
-    if t - rab + o.fee <> o.price then perform say(o.id, 'shop', 'Duso Express', 'Der Preis ist ' || case when t - rab + o.fee > o.price then 'gestiegen' else 'gesunken' end || '.', true); end if;
+    rab := case when o.discount = 0 then 0 else coalesce((select greatest(0, least(t - 1, (t * k.pct + 99) / 100)) from coupons k where k.code = o.coupon), least(o.discount, greatest(0, t - 1))) end;
+    dir := greatest(0, least(t - rab - 1, ((t - rab) * o.rab_pct + 99) / 100));
+    update orders set lines = ls, list_price = t, discount = rab, rab_dias = dir, price = t - rab - dir + fee where id = o.id;
+    if t - rab - dir + o.fee <> o.price then perform say(o.id, 'shop', 'Duso Express', 'Der Preis ist ' || case when t - rab - dir + o.fee > o.price then 'gestiegen' else 'gesunken' end || '.', true); end if;
   end loop;
   return null;
 end $$;
@@ -626,19 +629,19 @@ begin
 end $$;
 
 -- Der Owner gibt direkt in einer offenen Bestellung Rabatt, ganz ohne Code. 0 nimmt ihn wieder weg.
+-- Er gilt auf das, was die Items gerade kosten, auch nach einem Rabattcode oder beim verhandelten Preis. Die Lieferung bleibt voll.
 create or replace function public.duso_rabatt(p_token text, p_order bigint, p_pct int) returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
-declare m shop.members := me(p_token, array['chef']); o shop.orders := get_order(m, p_order); rab int;
+declare m shop.members := me(p_token, array['chef']); o shop.orders := get_order(m, p_order); alt bigint; rab bigint;
 begin
   if o.kind <> 'kauf' or o.status in ('geliefert','storniert') then raise exception 'Diese Bestellung ist schon abgeschlossen.'; end if;
   if p_pct is null or p_pct not between 0 and 90 then raise exception 'Gib 1 bis 90 Prozent ein.'; end if;
   if o.offer is not null then raise exception 'Klärt zuerst den offenen Preisvorschlag.'; end if;
-  if o.coupon <> '' then raise exception 'Hier ist schon ein Rabattcode eingelöst.'; end if;
-  if o.price <> o.list_price - o.discount + o.fee or o.pay_items <> '[]' then raise exception 'Hier ist der Preis schon verhandelt.'; end if;
   if p_pct = o.rab_pct then return; end if;
-  rab := greatest(0, least(o.list_price - 1, (o.list_price::bigint * p_pct + 99) / 100));
-  if p_pct > 0 and rab = 0 then raise exception 'Bei 1 Dia geht kein Rabatt.'; end if;
-  update orders set rab_pct = p_pct, discount = rab, price = o.list_price - rab + o.fee where id = o.id;
+  alt := o.price + o.rab_dias - o.fee;
+  rab := greatest(0, least(alt - 1, (alt * p_pct + 99) / 100));
+  if p_pct > 0 and rab = 0 then raise exception 'So günstig geht kein Rabatt mehr.'; end if;
+  update orders set rab_pct = p_pct, rab_dias = rab, price = alt - rab + o.fee where id = o.id;
   perform say(o.id, 'shop', m.name, case when p_pct > 0 then p_pct || ' % Rabatt auf diese Bestellung!' else 'Rabatt zurückgenommen' end, true);
 end $$;
 create or replace function public.duso_coupon_delete(p_token text, p_code text) returns void
@@ -864,7 +867,8 @@ begin
   if o.status <> 'neu' or o.offer is null then raise exception 'Hier ist kein Vorschlag mehr offen.'; end if;
   if o.offer_by = side(m) then raise exception 'Auf deinen eigenen Vorschlag muss die andere Seite antworten.'; end if;
   if o.offer is distinct from p_amount then raise exception 'Der Vorschlag wurde gerade geändert. Schau nochmal.'; end if;
-  update orders set price = case when p_yes then offer else price end, pay_items = case when p_yes then offer_items else pay_items end,
+  -- Der neue Preis ist fest, ein Rabatt von vorher steckt da schon mit drin
+  update orders set price = case when p_yes then offer else price end, rab_pct = case when p_yes then 0 else rab_pct end, rab_dias = case when p_yes then 0 else rab_dias end, pay_items = case when p_yes then offer_items else pay_items end,
     offer = null, offer_by = null, offer_items = '[]' where id = o.id;
   perform say(o.id, side(m), m.name,
     case when p_yes then 'Deal! Neuer Preis: ' || p_amount || ' Dias' || case when o.offer_items <> '[]' then ' und Items' else '' end
