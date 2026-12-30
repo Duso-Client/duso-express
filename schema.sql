@@ -333,10 +333,12 @@ begin
     if ls = o.lines or t > 100000000 then continue; end if;
     rab := case when o.discount = 0 then 0 else coalesce((select greatest(0, least(t - 1, (t * k.pct + 99) / 100)) from coupons k where k.code = o.coupon), least(o.discount, greatest(0, t - 1))) end;
     update orders set lines = ls, list_price = t, discount = rab, price = t - rab + fee where id = o.id;
-    if t - rab + o.fee <> o.price then perform say(o.id, 'shop', 'Duso Express', 'Preis geändert: ' || (t - rab + o.fee) || ' statt ' || o.price || ' Dias', true); end if;
+    if t - rab + o.fee <> o.price then perform say(o.id, 'shop', 'Duso Express', 'Der Preis ist ' || case when t - rab + o.fee > o.price then 'gestiegen' else 'gesunken' end || '.', true); end if;
   end loop;
   return null;
 end $$;
+update shop.messages set body = 'Der Preis ist ' || case when split_part(body, ' ', 3)::bigint > split_part(body, ' ', 5)::bigint then 'gestiegen' else 'gesunken' end || '.'
+ where is_event and body ~ '^Preis geändert: [0-9]+ statt [0-9]+ Dias$';   -- ältere Meldungen ohne den alten Preis
 drop trigger if exists reprice on shop.items;
 create trigger reprice after update on shop.items referencing old table as alt new table as neu for each statement execute function shop.reprice();
 
