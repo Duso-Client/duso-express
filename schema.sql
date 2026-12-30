@@ -658,6 +658,8 @@ begin
     'settings', to_jsonb(s) - 'id' - 'stats_since' - 'stats_tag' - 'stats_monat' - 'notice',
     'orders', coalesce((select jsonb_agg(
         to_jsonb(o) - 'member_id' - 'customer_seen' - 'shop_seen' || jsonb_build_object(
+          -- Platz in der Reihe: ist eine Bestellung fertig oder storniert, rücken die anderen auf
+          'day_no', case when o.status not in ('geliefert','storniert') then (select count(*) from orders y where y.status not in ('geliefert','storniert') and y.id <= o.id) end,
           'unread', exists (select 1 from messages x where x.order_id = o.id and x.side <> side(m)
               and x.at > case when m.role = 'kunde' then o.customer_seen else o.shop_seen end),
           'messages', (select coalesce(jsonb_agg(jsonb_build_object('side', x.side, 'author', x.author,

@@ -494,7 +494,8 @@ const label = o => vk(o) ? { neu: 'Angeboten', angenommen: 'Angenommen', geliefe
 const when = t => new Date(t).toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 // Nummern fangen jeden Tag wieder bei 1 an
 const tagVon = t => { const d = new Date(t), h = new Date(), g = new Date(); g.setDate(h.getDate() - 1); return d.toDateString() === h.toDateString() ? 'heute' : d.toDateString() === g.toDateString() ? 'gestern' : d.toLocaleDateString(LOC, { day: '2-digit', month: '2-digit' }); };
-const nr = o => `Nr. ${o.day_no} ${tagVon(o.created_at) === 'heute' || tagVon(o.created_at) === 'gestern' ? 'von ' : 'vom '}${tagVon(o.created_at)}`;
+const Tag = o => { const t = tagVon(o.created_at); return t[0].toUpperCase() + t.slice(1); };
+const nr = o => o.day_no ? `Nr. ${o.day_no}` : Tag(o);   // offene haben ihren Platz in der Reihe, fertige nur den Tag
 const done = o => ['geliefert', 'storniert'].includes(o.status);
 const wert = o => o.price + (o.tip || 0);
 function ordersView() {
@@ -503,7 +504,7 @@ function ordersView() {
   const nach = (l, alt) => l.sort((a, b) => S.boardSort === 'teuer' ? wert(b) - wert(a) || a.id - b.id : S.boardSort === 'billig' ? wert(a) - wert(b) || a.id - b.id : alt ? b.id - a.id : a.id - b.id);
   // Neue stehen immer ganz oben, fertige darunter, damit nichts versteckt ist
   const offen = nach(all.filter(x => !done(x))), neu = offen.filter(x => x.status === 'neu'), fertig = nach(all.filter(x => done(x)), true), viel = S.fertigAlle ? fertig.length : 15;
-  const zug = x => h`<button class="zug ${x.status === 'neu' ? 'ganz-neu' : done(x) ? 'vorbei' : ''}" data-act="order" data-id="${x.id}" aria-current="${String(x.id === S.order)}">${team() ? kopf(x.customer) : h`<span class="nr">${x.day_no}</span>`}<span class="was">${team() ? x.customer : x.lines.slice(0, 2).map(i => i.name).join(', ') + (x.lines.length > 2 ? ` +${x.lines.length - 2}` : '')}${vk(x) && h` <i class="team">Verkauf</i>`}${x.discount > 0 && h` <i class="team rab">Rabatt</i>`}${x.unread && h`<span class="neu-pkt" title="Neue Nachricht"></span>`}</span>${diaS(x.price + (x.tip || 0))}
+  const zug = x => h`<button class="zug ${x.status === 'neu' ? 'ganz-neu' : done(x) ? 'vorbei' : ''}" data-act="order" data-id="${x.id}" aria-current="${String(x.id === S.order)}">${team() ? kopf(x.customer) : h`<span class="nr">${x.day_no || ''}</span>`}<span class="was">${team() ? x.customer : x.lines.slice(0, 2).map(i => i.name).join(', ') + (x.lines.length > 2 ? ` +${x.lines.length - 2}` : '')}${vk(x) && h` <i class="team">Verkauf</i>`}${x.discount > 0 && h` <i class="team rab">Rabatt</i>`}${x.unread && h`<span class="neu-pkt" title="Neue Nachricht"></span>`}</span>${diaS(x.price + (x.tip || 0))}
       <span class="bilder">${x.lines.slice(0, 5).map(l => h`<span class="slot" title="${l.name}">${pic(S.items.get(l.item_id))}<em>${num(l.qty * l.amount)}</em></span>`)}${x.lines.length > 5 && h`<span class="soft">+${x.lines.length - 5}</span>`}</span>
       <span class="unten"><b>${label(x)}${x.status === 'unterwegs' && x.locker ? `, Fach ${x.locker}` : ''}${x.offer != null ? `, Vorschlag ${num(x.offer)}${x.offer_items?.length ? ' + Items' : ''}` : ''}</b><span>${x.eta || x.wish_time || nr(x)}</span></span></button>`;
   return h`<div class="orders ${o ? 'mit' : ''}"><section class="board"><div class="top"><h2>${team() ? 'Bestellungen' : 'Deine Bestellungen'}</h2></div>
@@ -549,7 +550,7 @@ function detail(o) {
   const me = team() ? 'shop' : 'kunde', mein = !team() || o.customer === S.st.me.name, hol = o.delivery === 'abholung', v = vk(o), steps = v ? ['neu', 'angenommen', 'geliefert'] : ['neu', 'angenommen', 'vorbereitung', 'unterwegs', 'geliefert'], at = steps.indexOf(o.status), c = o.coords;
   const next = v ? { angenommen: ['geliefert', 'Items bekommen und bezahlt'] }[o.status] : { neu: ['angenommen', 'Annehmen'], angenommen: ['vorbereitung', 'Wird vorbereitet'], vorbereitung: !hol && ['unterwegs', 'Jetzt versenden'], unterwegs: !mein && ['geliefert', hol ? 'Wurde abgeholt' : 'Ist angekommen'] }[o.status];
   return h`<section class="detail"><button class="link zurueck" data-act="order" data-id="">Zurück zur Liste</button>
-    <div class="row">${team() && kopf(o.customer)}<h2>${v ? team() ? `${o.customer} will verkaufen` : 'Dein Verkauf' : team() ? `Bestellung von ${o.customer}` : 'Deine Bestellung'}</h2><span class="soft">${nr(o)}, ${new Date(o.created_at).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })} Uhr</span></div>
+    <div class="row">${team() && kopf(o.customer)}<h2>${v ? team() ? `${o.customer} will verkaufen` : 'Dein Verkauf' : team() ? `Bestellung von ${o.customer}` : 'Deine Bestellung'}</h2><span class="soft">${nr(o)}${o.day_no && tagVon(o.created_at) !== 'heute' ? `, ${Tag(o)}` : ''}, ${new Date(o.created_at).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })} Uhr</span></div>
     ${o.status === 'storniert' ? h`<div class="stand"><b>Storniert</b></div>` : h`<div class="status s${at} ${v ? 'drei' : ''}"><ol>${steps.map((s, i) => h`<li class="${i < at || o.status === 'geliefert' ? 'fertig' : i === at ? 'jetzt' : ''}" ${i === at ? new Raw('aria-current="step"') : ''}><span class="slot">${pic({ icon: STEP[v ? 'verkauf' : hol ? 'abholung' : 'koordinaten'][i] })}</span><b>${label({ ...o, status: s })}</b></li>`)}</ol>
       ${!v && !done(o) && h`<p>Aktuelle Lieferzeit: <b>${o.eta || 'noch offen'}</b></p>`}</div>`}
     ${neinHtml(o)}
