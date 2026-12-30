@@ -644,6 +644,22 @@ begin
   update orders set rab_pct = p_pct, rab_dias = rab, price = alt - rab + o.fee where id = o.id;
   perform say(o.id, 'shop', m.name, case when p_pct > 0 then p_pct || ' % Rabatt auf diese Bestellung!' else 'Rabatt zurückgenommen' end, true);
 end $$;
+-- Der Kunde hebt den direkten Rabatt lieber auf: Er zahlt jetzt normal und bekommt dafür einen Code.
+-- Nur bis die Sachen bereitliegen, danach ist vielleicht schon bezahlt.
+create or replace function public.duso_rabatt_spaeter(p_token text, p_order bigint) returns text
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token); o shop.orders := get_order(m, p_order); b bytea := gen_random_bytes(6); c text;
+begin
+  if o.member_id is distinct from m.id then raise exception 'Das darfst du nicht.'; end if;
+  if o.rab_pct = 0 or o.status not in ('neu','angenommen','vorbereitung') then raise exception 'Der Rabatt lässt sich nicht mehr aufheben.'; end if;
+  if o.offer is not null then raise exception 'Klärt zuerst den offenen Preisvorschlag.'; end if;
+  if exists (select 1 from coupons where from_order = o.id) then raise exception 'Für diese Bestellung gibt es schon einen Rabatt.'; end if;
+  select 'DUSO-' || string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', get_byte(b, i) % 32 + 1, 1), '') into c from generate_series(0, 5) i;
+  insert into coupons (code, member_id, from_order, pct) values (c, m.id, o.id, o.rab_pct);
+  update orders set price = price + rab_dias, rab_dias = 0, rab_pct = 0 where id = o.id;
+  perform say(o.id, side(m), m.name, o.rab_pct || ' % Rabatt für später aufgehoben', true);
+  return c;
+end $$;
 create or replace function public.duso_coupon_delete(p_token text, p_code text) returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
 begin
@@ -889,6 +905,7 @@ begin
     end if;
     if not v then perform restock(o.lines); end if;
     update coupons set used_order = null, used_at = null where used_order = o.id;  -- Rabatt gibt es zurück
+    delete from coupons where from_order = o.id and used_at is null;  -- aufgehobener Rabatt gehört zu dieser Bestellung
   else
     -- Kunden dürfen nur bestätigen, dass sie ihre Sachen haben
     if m.role = 'kunde' and not (o.status = 'unterwegs' and p_status = 'geliefert') then raise exception 'Das darfst du nicht.'; end if;
