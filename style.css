@@ -294,3 +294,6 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 #buch-liste { display: flex; flex-wrap: wrap; gap: .3rem 1rem; background: var(--feld); padding: .6rem .8rem; } #buch-liste:empty, .wieviel[hidden] { display: none; } #buch-liste b { width: 100%; color: var(--brass); } #buch-liste span { color: #d9bcff; }
 .chat.klein { min-height: 0; max-height: 260px; padding: .8rem; } .ticket textarea { width: 100%; resize: vertical; } .ticket .schreib { min-width: 0; }
 .anfrage { display: grid; gap: .7rem; padding-block: .9rem; } .anfrage + .anfrage { border-top: 2px solid #0003; }
+.zeiten { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; } .zeiten button { display: grid; gap: .4rem; align-content: start; justify-items: start; text-align: left; background: var(--feld); color: var(--ink); border: 2px solid var(--line); padding: .8rem .9rem; min-width: 0; }
+.zeiten button:hover { background: #0f4029; } .zeiten button[aria-pressed=true] { border-color: var(--brass); box-shadow: inset 0 0 0 1px var(--brass); background: #0f4029; } .zeiten .dia { font-size: 1.7rem; } .zeiten span:first-child { font-weight: 600; }
+@media (max-width: 560px) { .zeiten { gap: .4rem; } .zeiten button { padding: .6rem .5rem; } .zeiten .dia { font-size: 1.25rem; } }

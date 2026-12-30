@@ -110,7 +110,10 @@ async function sync() {
   if (!n.same) {
     const neu = team() && n.orders.find(o => o.status === 'neu' && o.unread && !old.orders.some(x => x.id === o.id));
     if (neu) { ton.play('bestellt'); toast(vk(neu) ? `${neu.customer} will was verkaufen!` : `Neue Bestellung von ${neu.customer}!`); }
-    else if (n.orders.some(o => o.unread && o.updated_at !== old.orders.find(x => x.id === o.id)?.updated_at)) ton.play('nachricht');
+    else {
+      const o = n.orders.find(o => o.unread && o.updated_at !== old.orders.find(x => x.id === o.id)?.updated_at), m = o?.messages.at(-1);
+      if (o) { ton.play('nachricht'); if (m && !m.event) toast(`${m.author} hat dir geschrieben.`); }
+    }
     if (chef()) {
       const vor = q => old.requests?.find(x => x.id === q.id), da = n.requests.find(q => !vor(q)), schreibt = n.requests.find(q => vor(q)?.messages.length < q.messages.length && q.messages.at(-1).side === 'gast');
       if (da || schreibt) { ton.play('nachricht'); toast(da ? `${da.name} will rein!` : `${schreibt.name} hat dir geschrieben.`); }
@@ -275,7 +278,8 @@ function filtered() {
   const q = fold(S.q.trim()).split(/\s+/).filter(Boolean);
   order = [...S.items.values()].filter(i => live(i) && (!lagerAn() || inListe(i)) && (!nurDa() || i.stock > 0) && (!S.cat || i.category === S.cat) && (S.only !== 'hidden' || !i.visible) && (S.only !== 'shown' || i.visible) && (!q.length || (t => q.every(w => t.includes(w)))(fold((EN ? nm(i) + ' ' : '') + i.name + ' ' + i.icon.slice(0, 80).replaceAll('_', ' ') + ' ' + i.category))));
   const rank = i => { const k = VAN.indexOf(i.category); return k < 0 ? 99 : k; };
-  order.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+  const erst = new Map(); for (const i of S.items.values()) if (!(erst.get(i.icon) < i.id)) erst.set(i.icon, i.id);   // gleiche Bilder (z. B. alle Bockshörner) stehen zusammen
+  order.sort((a, b) => rank(a) - rank(b) || erst.get(a.icon) - erst.get(b.icon) || a.id - b.id);
   if (q.length) { const n = q.join(' '), sc = i => { const f = fold(nm(i)); return f === n ? 0 : f.startsWith(n) ? 1 : f.includes(n) ? 2 : 3; }; order.sort((a, b) => sc(a) - sc(b)); }
   if (lagerAn()) { if (S.lager === 2 || !q.length) order.sort(S.lager > 1 || S.lsort === 'name' ? (a, b) => nm(a).localeCompare(nm(b)) : S.lsort === 'wenig' ? (a, b) => a.stock - b.stock : (a, b) => b.stock - a.stock); }
   else if (S.view !== 'manage') { if (S.nach) order.sort(S.nach === 'name' ? (a, b) => nm(a).localeCompare(nm(b)) : S.nach === 'teuer' ? (a, b) => jePreis(b) - jePreis(a) : (a, b) => jePreis(a) - jePreis(b)); }
@@ -377,22 +381,14 @@ function showItem(i) {
     <p class="err" role="alert"></p><div class="row"><span style="font-size:1.4rem" id="sum">${diaS(cost(i, n, wahl))}</span><span class="row push">${buecher && h`<button type="button" class="btn leer" id="buch-zurueck" data-act="buchzurueck" hidden>Zurück</button><button type="button" class="btn alt" id="buch-rest" data-act="buchrest" hidden>Alle übrigen genauso</button>`}<button class="btn" id="add-knopf" ${i.stock === 0 ? new Raw('disabled') : ''}>In den Warenkorb</button></span></div></form>`);
 }
 function editItem(i) {
-  const n = !i; i ||= { name: '', category: S.cat || 'Eigenes', icon: '', amount: 1, price: 1, visible: true };
-  const cats = catList(); editIcon = i.icon;
-  openDlg(h`<form autocomplete="off" class="dlg" data-form="item" data-id="${i.id || ''}">${top(n ? 'Eigenes Item' : i.name)}
-    <div class="row" style="flex-wrap:nowrap;align-items:start;gap:1.2rem"><div class="slot" style="width:110px" id="prev">${pic(i)}</div><div class="stack" style="flex:1;gap:.6rem"><label class="f">Bild hochladen<input type="file" accept="image/png,image/jpeg,image/webp" data-ch="file"></label><label class="f">oder Bild-Adresse / Item-ID<input autocomplete="off" name="icon" value="${i.icon.startsWith('data:') ? '' : i.icon}" placeholder="minecraft:cobblestone" data-ch="icon"></label></div></div>
-    <label class="f">Name<input autocomplete="off" name="name" required maxlength="60" value="${i.name}"></label>
+  if (!i) return;
+  const cats = catList();
+  openDlg(h`<form autocomplete="off" class="dlg" data-form="item" data-id="${i.id}">${top(i.name)}
+    <div class="slot" style="width:90px">${pic(i)}</div>
     <label class="f">Kategorie<input autocomplete="off" name="category" required maxlength="40" value="${i.category}" list="catl"><datalist id="catl">${[...cats.van, ...cats.mods].map(c => h`<option value="${c}">`)}</datalist></label>
     <div class="two"><label class="f">Preis in Dias<input autocomplete="off" name="price" type="number" min="0" max="1000000" required value="${i.price}"></label><label class="f">für wie viele Stück<input autocomplete="off" name="amount" type="number" min="1" max="100000" required value="${i.amount}"></label><label class="f">Lager<input autocomplete="off" name="stock" type="number" min="0" value="${i.stock ?? ''}" placeholder="unbegrenzt"></label></div>
     <label class="c"><input type="checkbox" name="visible" ${i.visible ? new Raw('checked') : ''}> Im Shop zeigen</label><p class="err" role="alert"></p>
-    <div class="row"><button class="btn">Speichern</button>${!n && h`<button type="button" class="btn leer push" data-act="del-item" data-id="${i.id}">Löschen</button>`}</div></form>`);
-}
-let editIcon = '';
-async function preview(k) { const p = $('#prev'); if (!p) return; p.innerHTML = h`${pic({ icon: k })}`.s; if (k && !direct(k)) try { const u = await icon(k); if (editIcon === k) p.innerHTML = h`<img alt="" src="${u}">`.s; } catch { if (editIcon === k) dlg.querySelector('.err').textContent = 'Zu dieser Item-ID gibt es kein Bild.'; } }
-async function shrink(file) {
-  const b = await createImageBitmap(file), k = Math.min(1, 128 / Math.max(b.width, b.height)), c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(b, 0, 0, c.width, c.height);
-  return c.toDataURL('image/png');
+    <div class="row"><button class="btn">Speichern</button><button type="button" class="btn leer push" data-act="del-item" data-id="${i.id}">Löschen</button></div></form>`);
 }
 
 /* ---------- Warenkorb & Kasse ---------- */
@@ -509,7 +505,7 @@ function ordersView() {
       <span class="bilder">${x.lines.slice(0, 5).map(l => h`<span class="slot" title="${l.name}">${pic(S.items.get(l.item_id))}<em>${num(l.qty * l.amount)}</em></span>`)}${x.lines.length > 5 && h`<span class="soft">+${x.lines.length - 5}</span>`}</span>
       <span class="unten"><b>${label(x)}${x.status === 'unterwegs' && x.locker ? `, Fach ${x.locker}` : ''}${x.offer != null ? `, Vorschlag ${num(x.offer)}${x.offer_items?.length ? ' + Items' : ''}` : ''}</b><span>${x.eta || x.wish_time || nr(x)}</span></span></button>`;
   return h`<div class="orders ${o ? 'mit' : ''}"><section class="board"><div class="top"><h2>${team() ? 'Bestellungen' : 'Deine Bestellungen'}</h2></div>
-    ${st && h`<button class="wochengeld" data-act="order" data-id="" ${o ? '' : new Raw('aria-current="true"')}><span>Diese Woche verdient<small>Statistik ansehen</small></span>${diaS(st.wochen.at(-1).d)}</button>`}
+    ${st && h`<button class="wochengeld" data-act="order" data-id="" ${o ? '' : new Raw('aria-current="true"')}><span>${ZEIT[zeit()][1]}<small>Statistik ansehen</small></span>${diaS(summe(st, zeit()).d)}</button>`}
     ${codesHtml()}
     ${all.length > 1 && h`<div class="wahl">${wahl('bs', S.boardSort, [['', 'Nach Reihenfolge'], ['teuer', 'Teuerste zuerst'], ['billig', 'Günstigste zuerst']], 'Reihenfolge')}</div>`}
     ${neu.length > 0 && h`<h3 class="teil">Neu <span>${neu.length}</span></h3>${neu.map(zug)}`}
@@ -518,13 +514,16 @@ function ordersView() {
     ${fertig.length > 0 && h`<h3 class="teil">Fertig <span>${fertig.length}</span></h3>${fertig.slice(0, viel).map(zug)}${fertig.length > viel && h`<button class="btn leer mehr-fertig" data-act="fertigalle">Alle fertigen zeigen</button>`}`}</section>
     ${o ? detail(o) : st ? statistik(st) : h`<p class="nix">Such dir links eine Bestellung aus.</p>`}</div>`;
 }
-function statistik(st) {
-  const w = st.wochen.at(-1), offen = S.st.orders.filter(o => !done(o));
-  return h`<section class="detail statistik"><div class="row"><h2>Diese Woche verdient</h2><button class="btn leer push" data-act="reset">Zurücksetzen</button></div>
-    <div class="wochensumme">${diaS(w.d)}</div>
+// Verdienst für Tag, Woche oder Monat. Was man anklickt, merkt sich der Browser
+const ZEIT = { tag: ['Heute', 'Heute verdient'], woche: ['Diese Woche', 'Diese Woche verdient'], monat: ['Dieser Monat', 'Diesen Monat verdient'] };
+const zeit = () => ZEIT[ls.get('zeit')] ? ls.get('zeit') : 'woche', summe = (st, z) => (st[z] || st).wochen.at(-1);
+function statistik(alle) {
+  const z = zeit(), st = alle[z] || alle, w = summe(alle, z), offen = S.st.orders.filter(o => !done(o));
+  return h`<section class="detail statistik"><div class="row"><h2>${ZEIT[z][1]}</h2><button class="btn leer push" data-act="reset">Zurücksetzen</button></div>
+    <div class="zeiten">${Object.keys(ZEIT).map(k => h`<button data-act="zeit" data-z="${k}" aria-pressed="${String(k === z)}"><span>${ZEIT[k][0]}</span>${diaS(summe(alle, k).d)}</button>`)}</div>
     <dl class="info"><dt>Fertige Bestellungen</dt><dd>${num(w.n)}</dd><dt>Davon Trinkgeld</dt><dd>${dia(st.tip)}</dd>${st.ankauf > 0 && h`<dt>Für Ankauf bezahlt</dt><dd>${dia(st.ankauf)}</dd>`}<dt>Noch offen</dt><dd>${offen.length}</dd></dl>
-    <div class="two"><div><h3>Meistverkauft</h3>${st.items.length ? h`<table class="lines">${st.items.map(x => h`<tr><td><div class="slot">${pic(S.items.get(x.id))}</div></td><td>${x.name}</td><td><b>${num(x.qty)}×</b></td></tr>`)}</table>` : h`<p class="soft">Diese Woche noch nichts.</p>`}</div>
-      <div><h3>Beste Kunden</h3>${st.kunden.length ? st.kunden.map(k => h`<div class="row bester">${kopf(k.name)}<b>${k.name}</b><span class="push">${dia(k.d)}</span></div>`) : h`<p class="soft">Diese Woche noch keine.</p>`}</div></div>
+    <div class="two"><div><h3>Meistverkauft</h3>${st.items.length ? h`<table class="lines">${st.items.map(x => h`<tr><td><div class="slot">${pic(S.items.get(x.id))}</div></td><td>${x.name}</td><td><b>${num(x.qty)}×</b></td></tr>`)}</table>` : h`<p class="soft">Noch nichts verkauft.</p>`}</div>
+      <div><h3>Beste Kunden</h3>${st.kunden.length ? st.kunden.map(k => h`<div class="row bester">${kopf(k.name)}<b>${k.name}</b><span class="push">${dia(k.d)}</span></div>`) : h`<p class="soft">Noch keine Kunden.</p>`}</div></div>
     <div><h3>Rabatte</h3>${S.st.rabatte.length ? h`<div class="rabatte">${S.st.rabatte.map(c => h`<div class="row">${kopf(c.name)}<div><b>${c.name}</b>, ${c.pct} %<div class="soft sm"><span class="code">${c.code}</span>, ${c.used ? 'eingelöst' : 'noch nicht eingelöst'}</div></div>${!c.used && h`<button class="btn leer push" data-act="del-code" data-code="${c.code}">Löschen</button>`}</div>`)}</div>` : h`<p class="soft">Noch keine. Öffne eine fertige Bestellung, dort kannst du einen Rabatt geben.</p>`}</div></section>`;
 }
 const STEP = { abholung: ['writable_book', 'emerald', 'diamond_axe', 'chest', 'firework_rocket'], koordinaten: ['writable_book', 'emerald', 'diamond_axe', 'elytra', 'chest'], verkauf: ['writable_book', 'emerald', 'diamond'] };
@@ -643,7 +642,8 @@ const A = {
   status: async d => { const go = async () => { await call('status', { p_order: +d.id, p_status: d.s }); await sync(); const o = S.st.orders.find(o => o.id === +d.id); if (d.s === 'geliefert' && o && !vk(o) && o.customer === S.st.me.name) { ton.play('bestellt'); regen(); $('.danke')?.scrollIntoView({ block: 'center' }); } }; if (d.s === 'storniert') sure(vk(S.st.orders.find(o => o.id === +d.id)) ? 'Verkauf wirklich stornieren?' : 'Bestellung wirklich stornieren?', 'Stornieren', go); else await go(); },
   member: d => editMember(S.st.members.find(m => m.id === +d.id)), 'del-member': d => sure(`${S.st.members.find(m => m.id === +d.id).name} wirklich kicken?`, 'Kicken', async () => { await call('member_delete', { p_id: +d.id }); await sync(); }),
   req: async d => { const q = S.st.requests.find(x => x.id === +d.id); if (d.y) { await call('request_accept', { p_id: q.id }); await sync(); return toast(`${q.name} ist jetzt drin.`); } sure(`${q.name} wirklich ablehnen?`, 'Ablehnen', async () => { await call('request_delete', { p_id: q.id }); await sync(); }); },
-  reset: () => sure('Einnahmen auf 0 setzen? Die Bestellungen bleiben erhalten.', 'Auf 0 setzen', async () => { await call('stats_reset'); await sync(); toast('Einnahmen stehen wieder auf 0.'); }),
+  zeit: d => { ls.set('zeit', d.z); paint(); },
+  reset: () => { const z = zeit(); sure({ tag: 'Verdienst von heute auf 0 setzen?', woche: 'Verdienst dieser Woche auf 0 setzen?', monat: 'Verdienst dieses Monats auf 0 setzen?' }[z], 'Auf 0 setzen', async () => { await call('stats_reset', { p_was: z }); await sync(); toast('Steht wieder auf 0.'); }); },
   pwzeigen: () => { S.pw = !S.pw; paint(); },
 };
 const F = {
@@ -653,7 +653,7 @@ const F = {
   reqsay: async (f, d, el) => { await rpc('duso_request_say', { p_req: ls.get('anfrage'), p_body: f.t }); el.reset(); await warten(); },
   reqreply: async (f, d, el) => { await call('request_reply', { p_id: +d.id, p_body: f.t }); el.reset(); await sync(); },
   add: async (f, d) => { if (buecher) return buchDazu(); menge(ckey(+d.id, wahl), +f.qty); dlg.close(); tile(+d.id); },
-  item: async (f, d) => { await call('item_save', { p_item: { id: d.id ? +d.id : null, name: f.name, category: f.category, icon: editIcon, price: +f.price, amount: +f.amount, stock: f.stock === '' ? null : +f.stock, visible: !!f.visible } }); dlg.close(); await sync(); if (!d.id) { order = null; fillGrid(true); } toast('Gespeichert.'); },
+  item: async (f, d) => { const i = S.items.get(+d.id); await call('item_save', { p_item: { id: i.id, name: i.name, category: f.category, icon: i.icon, price: +f.price, amount: +f.amount, stock: f.stock === '' ? null : +f.stock, visible: !!f.visible } }); dlg.close(); await sync(); toast('Gespeichert.'); },
   order: async f => {
     const id = await call('order', { p_cart: [...S.cart].map(([k, qty]) => { const t = teile(k); return { id: t.id, qty, ench: t.e || {} }; }), p_delivery: f.delivery, p_coords: f.delivery === 'koordinaten' ? { x: f.x.trim(), y: f.y.trim(), z: f.z.trim(), dim: f.dim } : null, p_wish: '', p_note: f.note, p_offer: f.preis === 'eigen' ? +f.offer : null, p_tip: +f.tip || 0, p_code: f.preis === 'eigen' ? '' : codeAus(f.code), p_tip_items: mitListe('tip'), p_offer_items: f.preis === 'eigen' ? mitListe('pay') : [] });
     S.cart.clear(); dlg.close(); S.view = 'orders'; await sync(); S.boardFilter = 'offen'; S.order = +id; paint(); scrollTo(0, 0); ton.play('bestellt'); regen(); toast('Bestellt! Schreib im Chat, wenn noch was ist.');
@@ -691,7 +691,6 @@ const C = {
   zeig: e => { for (const i of e.form.querySelectorAll('[name=pass]')) i.type = e.checked ? 'text' : 'password'; },
   miq: e => { const w = e.dataset.w; S.mit[w].set(+e.dataset.id, Math.min(9999, Math.max(1, Math.floor(+e.value || 1)))); mitItems(w); },
   sum: sumUp, dv: coSum, tip: coSum, cq: e => { const id = e.dataset.k, q = Math.min(+e.max, Math.floor(+e.value || 0)); if (q > 0) S.cart.set(id, q); else S.cart.delete(id); cart(); tile(teile(id).id); if (!S.cart.size) return dlg.close(); coNeu(); },
-  icon: e => { editIcon = e.value.trim(); dlg.querySelector('.err').textContent = ''; preview(editIcon); }, file: async e => { if (!e.files[0]) return; editIcon = await shrink(e.files[0]).catch(() => { throw new Error('Das Bild lässt sich nicht öffnen.'); }); preview(editIcon); },
 };
 // Nach dem Preisändern: gelben Strich weg, ohne das Feld unter den Fingern auszutauschen
 function mark(e) { const t = e.closest('.item'); if (t && !t.contains(document.activeElement)) tile(+e.dataset.id); }

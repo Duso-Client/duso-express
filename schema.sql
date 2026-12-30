@@ -201,6 +201,14 @@ update shop.orders o set day_no = x.n from (select id, row_number() over (partit
 -- 'kauf' = jemand kauft im Shop, 'verkauf' = jemand verkauft Items an den Shop
 alter table shop.orders add column if not exists kind text not null default 'kauf' check (kind in ('kauf','verkauf'));
 alter table shop.settings drop column if exists max_open;  -- die Grenzen stehen jetzt fest in duso_order
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'shop' and table_name = 'settings' and column_name = 'stats_monat') then
+    alter table shop.settings add column if not exists stats_since timestamptz;
+    alter table shop.settings add column stats_tag timestamptz;
+    alter table shop.settings add column stats_monat timestamptz;
+    update shop.settings set stats_tag = stats_since, stats_monat = stats_since where id = 1;   -- was schon zurückgesetzt war, bleibt auf 0
+  end if;
+end $$;
 alter table shop.settings add column if not exists stats_since timestamptz;  -- ab wann die Einnahmen zählen (Knopf "Zurücksetzen")
 -- Lieferung zu Koordinaten kostet fest 5 Dias
 alter table shop.settings alter column delivery_fee set default 5;
@@ -233,6 +241,7 @@ drop function if exists public.duso_order(text, jsonb, text, jsonb, text, text, 
 drop function if exists public.duso_order(text, jsonb, text, jsonb, text, text, int, int, text, jsonb);
 alter table shop.settings drop column if exists general_pass;  -- das gemeinsame Shop-Passwort gibt es nicht mehr
 drop function if exists public.duso_request_answer(text, bigint, boolean);
+drop function if exists public.duso_stats_reset(text);
 
 -- ---------- interne Helfer (von außen nicht aufrufbar) ----------
 
@@ -570,18 +579,16 @@ begin
       where i.rev > p_since and (p_since > 0 or (not i.gone and (i.visible or prices(m))))), '[]'));
 end $$;
 
--- Einnahmen dieser Woche aus fertigen Bestellungen, ab Montag nach deutscher Zeit
--- oder ab dem letzten Zurücksetzen. Sieht nur der Owner.
-create or replace function shop.stats() returns jsonb
+-- Einnahmen aus fertigen Bestellungen seit einem Zeitpunkt. Sieht nur der Owner.
+create or replace function shop.stats_ab(p_ab timestamptz, p_reset timestamptz) returns jsonb
 language sql stable set search_path = shop, extensions, public as $$
-  with w as (select date_trunc('week', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin' ab, stats_since from settings),
-       g as (select (price + tip)::bigint d, tip, customer, lines from orders, w
-               where status = 'geliefert' and kind = 'kauf' and coalesce(done_at, updated_at) >= greatest(w.ab, w.stats_since)),
-       a as (select price::bigint d from orders, w
-               where status = 'geliefert' and kind = 'verkauf' and coalesce(done_at, updated_at) >= greatest(w.ab, w.stats_since))
+  with g as (select (price + tip)::bigint d, tip, customer, lines from orders
+               where status = 'geliefert' and kind = 'kauf' and coalesce(done_at, updated_at) >= greatest(p_ab, p_reset)),
+       a as (select price::bigint d from orders
+               where status = 'geliefert' and kind = 'verkauf' and coalesce(done_at, updated_at) >= greatest(p_ab, p_reset))
   select jsonb_build_object(
     'wochen', jsonb_build_array(jsonb_build_object('d', coalesce((select sum(d) from g), 0), 'n', (select count(*) from g))),
-    'reset', (select stats_since from w where stats_since >= ab),
+    'reset', case when p_reset >= p_ab then p_reset end,
     'tip', coalesce((select sum(tip) from g), 0),
     'ankauf', coalesce((select sum(d) from a), 0),
     'items', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'qty', t.q) order by t.q desc, t.name) from (
@@ -589,6 +596,14 @@ language sql stable set search_path = shop, extensions, public as $$
           from g, jsonb_array_elements(g.lines) l group by 1, 2 order by 3 desc, 2 limit 5) t), '[]'),
     'kunden', coalesce((select jsonb_agg(jsonb_build_object('name', t.customer, 'd', t.d) order by t.d desc, t.customer) from (
         select customer, sum(d) d from g group by 1 order by 2 desc, 1 limit 3) t), '[]'))
+$$;
+
+-- Woche (ab Montag), dazu Tag und Monat, nach deutscher Zeit. Jedes hat sein eigenes Zurücksetzen.
+create or replace function shop.stats() returns jsonb
+language sql stable set search_path = shop, extensions, public as $$
+  select stats_ab(date_trunc('week', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin', stats_since) || jsonb_build_object(
+    'tag', stats_ab(date_trunc('day', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin', stats_tag),
+    'monat', stats_ab(date_trunc('month', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin', stats_monat)) from settings where id = 1
 $$;
 
 create or replace function public.duso_coupon(p_token text, p_order bigint, p_pct int) returns text
@@ -614,11 +629,14 @@ begin
   delete from coupons where code = p_code and used_at is null;
 end $$;
 
-create or replace function public.duso_stats_reset(p_token text) returns void
+create or replace function public.duso_stats_reset(p_token text, p_was text default 'woche') returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
 begin
   perform me(p_token, array['chef']);
-  update settings set stats_since = clock_timestamp() where id = 1;
+  if coalesce(p_was, '') not in ('tag','woche','monat') then raise exception 'Diesen Zeitraum gibt es nicht.'; end if;
+  update settings set stats_tag = case when p_was = 'tag' then clock_timestamp() else stats_tag end,
+    stats_since = case when p_was = 'woche' then clock_timestamp() else stats_since end,
+    stats_monat = case when p_was = 'monat' then clock_timestamp() else stats_monat end where id = 1;
 end $$;
 
 -- Alles außer dem Sortiment. p_hash = letzter bekannter Stand; ist nichts neu, kommt nur {"same":true}.
@@ -635,7 +653,7 @@ begin
   end if;
   select jsonb_build_object(
     'me', jsonb_build_object('name', m.name, 'role', m.role, 'prices', prices(m)),
-    'settings', to_jsonb(s) - 'id' - 'stats_since' - 'notice',
+    'settings', to_jsonb(s) - 'id' - 'stats_since' - 'stats_tag' - 'stats_monat' - 'notice',
     'orders', coalesce((select jsonb_agg(
         to_jsonb(o) - 'member_id' - 'customer_seen' - 'shop_seen' || jsonb_build_object(
           'unread', exists (select 1 from messages x where x.order_id = o.id and x.side <> side(m)
@@ -969,7 +987,7 @@ begin
   perform me_prices(p_token);
   r := bump();
   insert into items (key, icon, name, category, price, visible, rev)
-  select x->>0, x->>0, left(x->>1, 60), left(x->>2, 40), (x->>3)::int, (x->>4) = '1', r
+  select x->>0, coalesce(x->>5, x->>0), left(x->>1, 60), left(x->>2, 40), (x->>3)::int, (x->>4) = '1', r
     from jsonb_array_elements(p_rows) with ordinality t(x, n)
    where x->>0 ~ '^[a-z0-9_.-]+:[a-z0-9_/.-]+$' order by n
   on conflict (key) do nothing;
