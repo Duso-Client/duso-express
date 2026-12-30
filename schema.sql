@@ -663,7 +663,7 @@ begin
           'messages', (select coalesce(jsonb_agg(jsonb_build_object('side', x.side, 'author', x.author,
               'body', x.body, 'event', x.is_event, 'at', x.at) order by x.id), '[]') from messages x where x.order_id = o.id)
         ) order by o.id desc)
-      from (select * from orders where (m.role <> 'kunde' or member_id = m.id)
+      from (select * from orders where (m.role <> 'kunde' or member_id = m.id and status <> 'storniert')   -- Stornierte sind bei Kunden sofort weg
         -- Fertige und stornierte sind nach einem Tag bei allen weg. Die Zeile bleibt nur für den Wochenverdienst
         and (status not in ('geliefert','storniert') or coalesce(done_at, updated_at) > now() - interval '1 day')
         order by id desc limit 200) o), '[]')

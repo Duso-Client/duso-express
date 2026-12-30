@@ -114,6 +114,8 @@ async function sync() {
       const o = n.orders.find(o => o.unread && o.updated_at !== old.orders.find(x => x.id === o.id)?.updated_at), m = o?.messages.at(-1);
       if (o) { ton.play('nachricht'); if (m && !m.event) toast(`${m.author} hat dir geschrieben.`); }
     }
+    const weg = !team() && old.orders.find(o => !done(o) && !n.orders.some(x => x.id === o.id));
+    if (weg) toast(vk(weg) ? 'Dein Verkauf wurde storniert.' : 'Deine Bestellung wurde storniert.');
     if (chef()) {
       const vor = q => old.requests?.find(x => x.id === q.id), da = n.requests.find(q => !vor(q)), schreibt = n.requests.find(q => vor(q)?.messages.length < q.messages.length && q.messages.at(-1).side === 'gast');
       if (da || schreibt) { ton.play('nachricht'); toast(da ? `${da.name} will rein!` : `${schreibt.name} hat dir geschrieben.`); }
