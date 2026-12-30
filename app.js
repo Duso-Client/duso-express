@@ -542,9 +542,21 @@ function danke(o) {
 // Was die Bestellung ohne den direkten Rabatt kostet, und ob das verhandelt ist
 const vorRab = o => o.price + (o.rab_dias || 0), verhandelt = o => vorRab(o) !== o.list_price - o.discount + o.fee;
 // Direkt in der offenen Bestellung, ohne Code. Nur solange ein Vorschlag offen ist, muss der zuerst weg.
-function direktRabatt(o) {
-  if (o.offer != null || vorRab(o) - o.fee < 2) return '';
-  return h`<form autocomplete="off" class="schreib" data-form="direkt" data-id="${o.id}"><input autocomplete="off" type="number" name="pct" id="dir-${o.id}" data-keep min="1" max="90" required inputmode="numeric" placeholder="${o.rab_pct ? 'Andere Prozent' : 'Rabatt in Prozent, z. B. 10'}" aria-label="Rabatt in Prozent"><button class="btn alt">Rabatt geben</button>${o.rab_pct > 0 && h`<button type="button" class="btn leer" data-act="rabweg" data-id="${o.id}">Rabatt weg</button>`}</form>`;
+const direktRabatt = o => o.offer == null && vorRab(o) - o.fee >= 2 && h`<button type="button" class="btn alt rab-knopf" data-act="rabfenster" data-id="${o.id}">${o.rab_pct ? 'Rabatt ändern' : 'Rabatt geben'}</button>`;
+function rabFenster(o) {
+  openDlg(h`<form autocomplete="off" class="dlg" data-form="direkt" data-id="${o.id}">${top(`Rabatt für ${o.customer}`)}
+    <fieldset class="wieviel"><legend>Wie viel Prozent?</legend><div class="fest">${[5, 10, 15, 20, 25, 30, 40, 50].map(n => h`<button type="button" data-act="rabpct" data-n="${n}" aria-pressed="false">${n} %</button>`)}</div>
+      <input autocomplete="off" name="pct" type="number" min="1" max="90" value="${o.rab_pct || ''}" required inputmode="numeric" class="gross" placeholder="Andere Zahl" aria-label="Rabatt in Prozent" data-ch="rab"></fieldset>
+    <dl class="rechnung" id="rab-sum"></dl><p class="err" role="alert"></p>
+    <div class="row"><button class="btn bestell">Rabatt geben</button>${o.rab_pct > 0 && h`<button type="button" class="btn leer" data-act="rabweg" data-id="${o.id}">Rabatt weg</button>`}</div></form>`);
+  rabSum();
+}
+// Rechnet vor, was der Kunde dann zahlt. Die Datenbank rechnet genauso.
+function rabSum() {
+  const f = dlg.querySelector('[data-form=direkt]'), o = f && S.st.orders.find(o => o.id === +f.dataset.id); if (!o) return;
+  const p = Math.min(90, Math.max(0, Math.floor(+f.pct.value || 0))), t = o.tip || 0;
+  dlg.querySelectorAll('[data-act=rabpct]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.n === p)));
+  $('#rab-sum').innerHTML = h`<dt>Jetzt</dt><dd>${dia(vorRab(o) + t)}</dd><dt class="ges">Mit Rabatt</dt><dd class="ges">${diaS(vorRab(o) - rabatt(vorRab(o) - o.fee, p) + t)}</dd>`.s;
 }
 function rabattHtml(o) {
   const c = S.st.rabatte.find(c => c.order === o.id);
@@ -570,6 +582,7 @@ function detail(o) {
     ${team() && hol && !v && ['vorbereitung', 'unterwegs'].includes(o.status) && faecher(o)}
     ${team() && next && o.status !== 'neu' && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="${next[0]}">${next[1]}</button>`}
     ${team() && o.status === 'neu' && o.offer == null && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="angenommen">${v ? 'Verkauf annehmen' : 'Bestellung annehmen'}</button>`}
+    ${chef() && !v && !done(o) && direktRabatt(o)}
     ${o.discount > 0 && h`<p class="mit-rabatt"><b>Rabattcode eingelöst</b><span class="code">${o.coupon}</span><span>${num(o.discount)} ${o.discount === 1 ? 'Dia' : 'Dias'} gespart</span></p>`}
     ${o.rab_dias > 0 && h`<p class="mit-rabatt"><b>${o.rab_pct} % Rabatt vom Shop</b><span>${num(o.rab_dias)} ${o.rab_dias === 1 ? 'Dia' : 'Dias'} gespart</span></p>`}
     <table class="lines">${o.lines.map(l => h`<tr><td><div class="slot">${pic(S.items.get(l.item_id))}</div></td><td><b>${num(l.qty * l.amount)}×</b> ${l.name}${l.ench && h`<div class="sm vz-text">${l.ench}</div>`}<div class="soft sm">${dia(l.price)} ${l.amount > 1 ? `pro ${l.amount} Stück` : 'pro Stück'}</div>${neuPreis(o, l)}</td><td>${dia(l.sum)}</td></tr>`)}
@@ -578,7 +591,6 @@ function detail(o) {
     ${o.status === 'neu' && (team() || !neinHtml(o)) && h`<div class="deal">${o.offer != null ? o.offer_by === me ? h`<p>Dein Vorschlag: ${diaS(o.offer)}</p>${itemsHtml(o.offer_items)}<p>Jetzt ist ${me === 'shop' ? o.customer : 'der Shop'} dran.</p>` : h`<div class="row"><div><p>${o.offer_by === 'shop' ? 'Der Shop' : o.customer} schlägt vor: ${diaS(o.offer)}</p>${itemsHtml(o.offer_items)}</div><span class="row push"><button class="btn" data-act="deal" data-y="1" data-id="${o.id}" data-n="${o.offer}">Annehmen</button><button class="btn rot" data-act="deal" data-id="${o.id}" data-n="${o.offer}">Nein</button></span></div>` : h`<p><b>Verhandeln:</b> Schlag einen anderen Gesamtpreis vor.</p>`}
       <form autocomplete="off" class="schreib" data-form="offer" data-id="${o.id}"><input autocomplete="off" type="number" min="0" name="n" id="offer-${o.id}" data-keep required placeholder="Dias" aria-label="Dein Vorschlag in Dias"><button class="btn alt">Vorschlagen</button></form></div>`}
     ${team() && !v && !done(o) && h`<form autocomplete="off" class="schreib" data-form="eta" data-id="${o.id}"><input autocomplete="off" name="eta" id="eta-${o.id}" data-keep maxlength="60" placeholder="Lieferzeit, z. B. heute 19 Uhr" aria-label="Lieferzeit"><button class="btn alt">Zeit setzen</button></form>`}
-    ${chef() && !v && !done(o) && direktRabatt(o)}
     ${o.status === 'unterwegs' && mein && h`<button class="btn annehmen" data-act="status" data-id="${o.id}" data-s="geliefert">${hol ? 'Ich habe es abgeholt' : 'Ist bei mir angekommen'}</button>`}
     ${!done(o) && (team() || o.status === 'neu' || !vk(o) && o.status === 'angenommen') ? h`<div class="row"><button class="btn leer push" data-act="status" data-id="${o.id}" data-s="storniert">Stornieren</button></div>` : ''}
     ${chef() && !v && o.status === 'geliefert' && rabattHtml(o)}
@@ -637,7 +649,9 @@ const A = {
   fertigalle: () => { S.fertigAlle = true; paint(); },
   einloesen: d => { if (!S.cart.size) return toast('Leg erst etwas in den Warenkorb.'); checkout(); A.code(d); $('#co-codes').scrollIntoView({ block: 'center' }); },
   code: d => { const c = dlg.querySelector('[name=code]'); c.value = codeAus(c.value) === d.code ? '' : d.code; coSum(); },
-  rabweg: async d => { await call('rabatt', { p_order: +d.id, p_pct: 0 }); await sync(); toast('Rabatt ist weg.'); },
+  rabfenster: d => rabFenster(S.st.orders.find(o => o.id === +d.id)),
+  rabpct: d => { dlg.querySelector('[name=pct]').value = d.n; rabSum(); },
+  rabweg: async d => { await call('rabatt', { p_order: +d.id, p_pct: 0 }); dlg.close(); await sync(); toast('Rabatt ist weg.'); },
   'del-code': d => sure(`Rabattcode ${d.code} löschen?`, 'Löschen', async () => { await call('coupon_delete', { p_code: d.code }); await sync(); }),
   miadd: d => { const w = d.w, m = S.mit[w]; if (m.size >= 5) return toast('Höchstens 5 verschiedene Items.'); m.set(+d.id, 1); $(`#${w}-q`).value = ''; mitSuche(w); mitItems(w); const e = $(`#${w}-items [data-id="${+d.id}"]`); e?.focus(); e?.select?.(); },
   miweg: d => { S.mit[d.w].delete(+d.id); mitItems(d.w); },
@@ -681,7 +695,7 @@ const F = {
     dlg.close(); await sync(); S.view = 'orders'; S.boardFilter = 'offen'; S.order = +id; paint(); scrollTo(0, 0); ton.play('bestellt'); toast('Angeboten! Schreib im Chat, wenn noch was ist.');
   },
   offer: async (f, d, el) => { await call('offer', { p_order: +d.id, p_amount: +f.n }); el.reset(); await sync(); },
-  direkt: async (f, d) => { await call('rabatt', { p_order: +d.id, p_pct: +f.pct }); await sync(); toast(`${+f.pct} % Rabatt gegeben.`); },
+  direkt: async (f, d) => { await call('rabatt', { p_order: +d.id, p_pct: +f.pct }); dlg.close(); await sync(); toast(`${+f.pct} % Rabatt gegeben.`); },
   rabatt: async (f, d) => { const c = await call('coupon', { p_order: +d.id, p_pct: +f.pct }); await sync(); toast(`Rabattcode ${c} ist gespeichert.`); },
   eta: async (f, d, el) => { await call('eta', { p_order: +d.id, p_eta: f.eta }); el.reset(); await sync(); },
   msg: async (f, d, el) => { await call('message', { p_order: +d.id, p_body: f.t }); el.reset(); await sync(); $('.chat').scrollTop = 1e9; },
@@ -693,6 +707,7 @@ async function login(token, name) { S.token = token; ls.set('token', token); ls.
 const setQty = n => { const f = dlg.querySelector('[name=qty]'); f.value = Math.max(1, Math.min(+f.max || 1, n)); sumUp(f); };
 const sumUp = f => { const i = S.items.get(+f.form.dataset.id); for (const b of dlg.querySelectorAll('[data-act=setz]')) b.setAttribute('aria-pressed', String(b.dataset.n === f.value)); if (buecher && f.form.dataset.form === 'add') return buchNeu(); const q = Math.max(1, +f.value || 1); $('#sum').innerHTML = f.form.dataset.form === 'sell' ? diaS(f.form.dataset.p * q).s : dia(cost(i, Math.max(1, +f.value || 1), wahl)).s; };
 const C = {
+  rab: () => rabSum(),
   rolle: e => { e.form.querySelector('[data-nur-team]').hidden = e.value !== 'team'; },
   lsort: e => { S.lsort = e.value; order = null; fillGrid(true); },
   cat: e => A.cat({ c: e.value }), only: e => { S.only = e.value; order = null; fillGrid(true); }, sort: e => { S.sort = e.value; order = null; fillGrid(true); }, bf: e => { S.boardFilter = e.value; paint(); }, bs: e => { S.boardSort = e.value; paint(); },
@@ -717,7 +732,7 @@ async function run(el, f) { const b = el?.closest('button') || el?.querySelector
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) run(b, () => A[b.dataset.act](b.dataset)); else if (e.target === dlg) dlg.close(); });
 document.addEventListener('submit', e => { const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault(); const o = f.querySelector('.err'); if (o) o.textContent = ''; run(f, () => F[f.dataset.form](Object.fromEntries(new FormData(f)), f.dataset, f)); });
 document.addEventListener('change', e => { const k = e.target.dataset.ch; if (k) run(null, () => C[k](e.target)); });
-let qT; document.addEventListener('input', e => { if (e.target.dataset.mit) mitSuche(e.target.dataset.mit); else if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); scrollTo(0, 0); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); else if (e.target.dataset.ch === 'tip') coSum(); });
+let qT; document.addEventListener('input', e => { if (e.target.dataset.mit) mitSuche(e.target.dataset.mit); else if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value; order = null; fillGrid(true); scrollTo(0, 0); }, 180); } else if (e.target.dataset.ch === 'sum') sumUp(e.target); else if (e.target.dataset.ch === 'tip') coSum(); else if (e.target.dataset.ch === 'rab') rabSum(); });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.dataset?.mit || e.target.name === 'code' || e.target.dataset?.ch === 'miq')) { e.preventDefault(); e.target.dataset.mit ? $(`#${e.target.dataset.mit}-treffer button`)?.click() : e.target.blur(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset?.ch === 'price') e.target.blur(); });
 

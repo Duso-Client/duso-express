@@ -298,3 +298,4 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 .zeiten button:hover { background: #0f4029; } .zeiten button[aria-pressed=true] { border-color: var(--brass); box-shadow: inset 0 0 0 1px var(--brass); background: #0f4029; } .zeiten .dia { font-size: 1.7rem; } .zeiten span:first-child { font-weight: 600; }
 @media (max-width: 560px) { .zeiten { gap: .4rem; } .zeiten button { padding: .6rem .5rem; } .zeiten .dia { font-size: 1.25rem; } }
 .regeln { margin: 0; padding-left: 1.6rem; display: grid; gap: .6rem; font-size: 1.1rem; } .regeln li::marker { color: var(--brass); font-weight: 600; } .regel-box summary { cursor: pointer; color: var(--soft); } .regel-box .regeln { margin-top: .7rem; font-size: 1rem; }
+.rab-knopf { font-size: 1.15rem; padding: .8rem; box-shadow: inset 0 0 0 2px var(--brass); color: var(--brass); }
