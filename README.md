@@ -26,8 +26,8 @@ Die Webseite liegt auf GitHub. Bestellungen, Leute und Preise liegen in einer ko
 Öffne den Link **selbst als Erstes, bevor du ihn verschickst**, und leg dein Owner-Passwort fest. Wer das zuerst macht, ist Owner. Danach lädt der Shop alle Items ein.
 
 ## Bedienung
-- **Einloggen:** Mit dem Username und dem eigenen Passwort, das der Owner vergeben hat (groß und klein ist egal, nur beim Owner nicht). Danach bleibt man eingeloggt, bis man sich ausloggt.
-- **Freunde reinlassen:** Unter *Leute* Username und eigenes Passwort eintragen. Oder die Person fragt selbst an, und du vergibst beim Reinlassen das Passwort.
+- **Einloggen:** Mit dem Username und dem eigenen Passwort (groß und klein ist egal, nur beim Owner nicht). Danach bleibt man eingeloggt, bis man sich ausloggt.
+- **Freunde reinlassen:** Unter *Leute* Username und eigenes Passwort eintragen. Oder die Person klickt auf *Konto erstellen*, denkt sich selbst ein Passwort aus und schreibt, warum sie rein will. Du kannst unter *Leute* mit ihr schreiben und sie reinlassen oder ablehnen. Danach ist der Chat weg.
 - **Passwörter nachsehen:** Unter *Leute* auf *Passwörter zeigen*. Das kann nur der Owner. Sie stehen lesbar in deiner Datenbank, also vergib keine, die jemand auch woanders benutzt. Dein Owner-Passwort ist nirgends lesbar.
 - **Preise:** Unter *Sortiment* einfach die Zahl ändern. Gelber Strich heißt: Den Preis hast du noch nicht geprüft.
 - **Team:** Kümmert sich um Bestellungen und Chat. Wenn du bei der Person den Haken setzt, darf sie auch Preise und Items ändern.

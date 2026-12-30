@@ -63,16 +63,37 @@ function gate(mode = S.info?.setup ? 'setup' : 'login', msg = '') {
       <label class="f">Dein Owner-Passwort<input name="pass" type="password" required minlength="8" autocomplete="new-password"><small>Mindestens 8 Zeichen. Denk dir ein geheimes aus.</small></label>
       <p class="sm">Deine Freunde kommen mit ihrem Username und einem eigenen Passwort rein. Das vergibst du unter „Leute“.</p>
       <p class="err" role="alert"></p><button class="btn">Shop eröffnen</button></form>`
-    : mode === 'request' ? h`<form class="ticket" data-form="request"><h2>Du stehst noch nicht auf der Liste</h2><p class="sm soft">Frag Duso_gamer, ob du rein darfst. Dann bekommst du dein eigenes Passwort.</p>
-      <label class="f">Dein Minecraft-Username<input name="name" required readonly value="${S.gate.name}"></label>
-      <label class="f">Nachricht (wenn du willst)<input name="note" maxlength="200" autofocus></label>
-      <p class="err" role="alert"></p><button class="btn">Anfrage schicken</button><button type="button" class="link" data-act="gate" data-m="login">Zurück</button></form>`
+    : mode === 'request' ? h`<form class="ticket" data-form="request"><h2>Konto erstellen</h2>${msg && h`<p class="ok">${msg}</p>`}
+      <label class="f">Dein Minecraft-Username<input name="name" required maxlength="20" value="${S.gate?.name ?? name}" autocomplete="username"></label>
+      <label class="f">Denk dir ein Passwort aus<input name="pass" type="password" required minlength="4" maxlength="60" autocomplete="new-password"><small>Mindestens 4 Zeichen. Duso_gamer kann es sehen, also nimm keins, das du woanders benutzt.</small></label>${ZEIG}
+      <label class="f">Warum willst du rein?<textarea name="note" rows="3" maxlength="300" required></textarea></label>
+      <label class="c"><input type="checkbox" name="spielt" value="1"> Ich spiele schon auf dem Server mit</label>
+      <p class="err" role="alert"></p><button class="btn">Konto beantragen</button><button type="button" class="link" data-act="gate" data-m="login">Zurück</button></form>`
+    : mode === 'warten' ? h`<section class="ticket"><h2>Deine Anfrage ist da</h2><p class="soft">Sobald Duso_gamer dich reinlässt, geht der Shop hier von allein auf. Ihr könnt solange schreiben.</p>
+      <div class="chat klein">${reqChat(S.req, 'gast')}</div>
+      <form class="schreib" data-form="reqsay"><input name="t" maxlength="500" required placeholder="Nachricht schreiben" aria-label="Nachricht" autocomplete="off"><button class="btn">Senden</button></form>
+      <p class="err" role="alert"></p><button type="button" class="link" data-act="gate" data-m="login">Zurück zum Einloggen</button></section>`
     : h`<form class="ticket" data-form="login"><h2>Einsteigen</h2>${msg && h`<p class="ok">${msg}</p>`}
       <label class="f">Minecraft-Username<input name="name" required maxlength="20" value="${name}" autocomplete="username"></label>
-      <label class="f">Dein Passwort<input name="pass" type="password" required autocomplete="current-password"><small>Das hast du von Duso_gamer. Groß und klein ist egal.</small></label>${ZEIG}
-      <p class="err" role="alert"></p><button class="btn">Einloggen</button></form>`;
+      <label class="f">Dein Passwort<input name="pass" type="password" required autocomplete="current-password"><small>Groß und klein ist egal.</small></label>${ZEIG}
+      <p class="err" role="alert"></p><button class="btn">Einloggen</button>${ls.get('anfrage') ? h`<button type="button" class="btn leer" data-act="gate" data-m="warten">Deine Anfrage ansehen</button>` : h`<button type="button" class="btn leer" data-act="gate" data-m="request">Konto erstellen</button>`}</form>`;
   app.innerHTML = h`<div class="gate">${sprachwahl()}${demo && DEMO}<div class="gate-in"><div><img class="gate-logo" src="logo.svg" alt=""><h1>${S.info?.shop_name || 'Duso Express'}</h1><p class="gate-text">Der Shop für unseren Create-Server. Alle Blöcke, alle Maschinen, bezahlt wird in Dias.</p></div>${form}</div><div class="schweb" aria-hidden="true">${FLOAT.map(k => h`<i>${pic({ icon: k })}</i>`)}</div></div>`.s;
   hydrate(app); app.querySelector('.ticket [autofocus]')?.focus();
+}
+// Chat zur Konto-Anfrage, oben steht der Grund. ich = 'gast' oder 'chef'
+const reqChat = (q, ich) => [...(q.note ? [{ side: 'gast', author: q.name, body: q.note }] : []), ...q.messages].map((m, i, l) => h`<div class="msg ${m.side === ich ? 'mein' : ''}">${l[i - 1]?.side !== m.side && h`${kopf(m.author)}<b class="von">${m.author}${m.side === 'chef' && h` <i class="team">Owner</i>`}</b>`}<span class="blase">${m.body}${m.at && h`<small>${when(m.at).split(', ').pop()}</small>`}</span></div>`);
+// Warteraum: fragt nach, bis der Owner entschieden hat. Danach geht es direkt in den Shop
+let reqT, reqN = 0;
+async function warten() {
+  clearTimeout(reqT); const n = ++reqN, t = ls.get('anfrage'); if (!t) return gate();
+  let r; try { r = await rpc('duso_request_state', { p_req: t }); } catch (e) { if (n !== reqN) return; if (!$('.gate')) gate(); toast(e.message, true); reqT = setTimeout(warten, 8000); return; }
+  if (n !== reqN) { if (r.token) ls.set('anfrage', null); else return; }
+  if (r.token) { reqN++; await login(r.token, r.name); ton.play('bestellt'); toast('Du bist drin! Viel Spaß im Shop.'); return; }
+  if (r.weg) { ls.set('anfrage', null); S.req = null; return gate('login', 'Deine Anfrage gibt es nicht mehr. Frag am besten Duso_gamer.'); }
+  const alt = S.req, da = $('[data-form=reqsay]'); S.req = r;
+  if (!da) gate('warten'); else if (alt?.messages.length !== r.messages.length) { $('.chat').innerHTML = esc(reqChat(r, 'gast')); if (r.messages.at(-1)?.side === 'chef') ton.play('nachricht'); }
+  if (!da || alt?.messages.length !== r.messages.length) $('.chat').scrollTop = 1e6;
+  reqT = setTimeout(warten, document.hidden ? 8000 : 3000);
 }
 const ZEIG = h`<label class="c sm"><input type="checkbox" data-ch="zeig"> Passwort beim Eintippen anzeigen</label>`;
 const DEMO = h`<p class="hinweis demo">Demo-Modus: Alles bleibt nur in diesem Browser. Damit deine Freunde mitmachen können, trag Supabase in config.js ein (siehe README).</p>`;
@@ -90,6 +111,10 @@ async function sync() {
     const neu = team() && n.orders.find(o => o.status === 'neu' && o.unread && !old.orders.some(x => x.id === o.id));
     if (neu) { ton.play('bestellt'); toast(vk(neu) ? `${neu.customer} will was verkaufen!` : `Neue Bestellung von ${neu.customer}!`); }
     else if (n.orders.some(o => o.unread && o.updated_at !== old.orders.find(x => x.id === o.id)?.updated_at)) ton.play('nachricht');
+    if (chef()) {
+      const vor = q => old.requests?.find(x => x.id === q.id), da = n.requests.find(q => !vor(q)), schreibt = n.requests.find(q => vor(q)?.messages.length < q.messages.length && q.messages.at(-1).side === 'gast');
+      if (da || schreibt) { ton.play('nachricht'); toast(da ? `${da.name} will rein!` : `${schreibt.name} hat dir geschrieben.`); }
+    }
     if (!old.settings.is_open && n.settings.is_open && !team()) { ton.play('nachricht'); toast('Der Shop ist wieder offen!'); }
     if (S.view === 'orders' || S.view === 'people') paint(); else { head(); if (S.view === 'shop' && JSON.stringify(old.gutscheine) !== JSON.stringify(n.gutscheine)) obenTipps(); }
   }
@@ -207,6 +232,7 @@ function paint() {
   app.innerHTML = h`<div id="head">${headHtml()}</div><main>${v()}</main>`.s;
   for (const [id, val, foc] of keep) { const e = document.getElementById(id); if (!e || e.dataset.keep === undefined) continue; e.value = val; if (foc) e.focus(); }
   const c = $('.chat'); if (c) c.scrollTop = bottom ? c.scrollHeight : top;
+  app.querySelectorAll('.anfrage .chat').forEach(e => { e.scrollTop = e.scrollHeight; });
   if (['shop', 'sell', 'manage'].includes(S.view)) fillGrid(true);
   hydrate(app); cart();
 }
@@ -555,7 +581,8 @@ async function openOrder(id) {
 function peopleView() {
   const s = S.st, e = s.settings;
   return h`<section class="panel offenzu ${e.is_open ? '' : 'zu'}"><div><h2>Der Shop ist ${e.is_open ? 'offen' : 'geschlossen'}</h2><p class="soft">${e.is_open ? 'Alle auf der Liste können bestellen.' : 'Gerade kann niemand bestellen.'}</p></div><button class="btn ${e.is_open ? 'rot' : ''}" data-act="offen">${e.is_open ? 'Shop schließen' : 'Shop öffnen'}</button></section>
-  <div class="cols"><div class="stack">${s.requests.length > 0 && h`<section class="panel"><h2>Wollen rein</h2>${s.requests.map(r => h`<div class="row">${kopf(r.name)}<div><b>${r.name}</b>${r.note && h`<div class="soft sm">${r.note}</div>`}</div><span class="row push"><button class="btn" data-act="req" data-y="1" data-id="${r.id}">Reinlassen</button><button class="btn leer" data-act="req" data-id="${r.id}">Nein</button></span></div>`)}</section>`}
+  <div class="cols"><div class="stack">${s.requests.length > 0 && h`<section class="panel"><h2>Wollen rein</h2>${s.requests.map(r => h`<div class="anfrage"><div class="row">${kopf(r.name)}<div><b>${r.name}</b><div class="soft sm">${r.spielt ? 'Spielt schon auf dem Server mit' : 'Spielt noch nicht auf dem Server mit'}</div></div><span class="row push"><button class="btn" data-act="req" data-y="1" data-id="${r.id}">Reinlassen</button><button class="btn leer" data-act="req" data-id="${r.id}">Nein</button></span></div>
+      <div class="chat klein">${reqChat(r, 'chef')}</div><form class="schreib" data-form="reqreply" data-id="${r.id}"><input name="t" id="rq-${r.id}" data-keep maxlength="500" required placeholder="Nachricht schreiben" aria-label="Nachricht" autocomplete="off"><button class="btn alt">Senden</button></form></div>`)}</section>`}
     <section class="panel"><div class="row"><h2>Wer reindarf</h2><button class="btn leer push" data-act="pwzeigen">${S.pw ? 'Passwörter verstecken' : 'Passwörter zeigen'}</button></div>${s.members.map(m => h`<div class="person ${m.active ? '' : 'aus'}">${kopf(m.name)}<div><b>${m.name}</b> ${m.owner ? h`<span class="owner">Owner</span>` : m.role === 'team' ? h`<span class="owner team">Team</span>` : ''}${!m.active && h` <span class="pct">Gesperrt</span>`}
       <div class="soft sm">${m.owner ? 'Darf alles' : m.role === 'team' ? 'Bestellungen und Chat' + (m.can_price ? ', Preise und Items' : '') : 'Shop und eigene Bestellungen'}, ${m.last_seen ? 'zuletzt da am ' + new Date(m.last_seen).toLocaleDateString(LOC) : 'war noch nie da'}</div>${!m.owner && (m.has_pass ? S.pw && h`<div class="pw">Passwort: <b>${m.pass || 'neu vergeben unter Ändern'}</b></div>` : h`<div class="err sm">Braucht noch ein Passwort. Klick auf Ändern.</div>`)}</div>
       <span class="row push"><button class="btn leer" data-act="member" data-id="${m.id}">Ändern</button>${!m.owner && h`<button class="btn leer" data-act="sperr" data-id="${m.id}">${m.active ? 'Sperren' : 'Entsperren'}</button><button class="btn rot" data-act="del-member" data-id="${m.id}">Kicken</button>`}</span></div>`)}</section></div>
@@ -563,9 +590,6 @@ function peopleView() {
     <form class="panel" data-form="settings"><h2>Abholen und Liefern</h2><div class="row"><div><b>Abholen ist ${e.pickup_on ? 'an' : 'aus'}</b><div class="soft sm">${e.pickup_on ? 'Man kann abholen oder liefern lassen.' : 'Gerade wird nur geliefert.'}</div></div><button type="button" class="btn push ${e.pickup_on ? 'rot' : ''}" data-act="abhol">${e.pickup_on ? 'Ausschalten' : 'Einschalten'}</button></div><label class="f">Abholort<input name="pickup_place" id="e-ort" data-keep maxlength="120" value="${e.pickup_place}" placeholder="z. B. am Spawn"></label><p class="soft">Lieferung zu Koordinaten kostet immer ${dia(e.delivery_fee)} extra.</p><p class="err" role="alert"></p><button class="btn">Speichern</button></form></div></div>`;
 }
 const roleSel = (r, p) => h`<label class="f">Rolle<select name="role" data-ch="rolle">${Object.entries({ kunde: 'Kunde: Shop und eigene Bestellungen', team: 'Team: kümmert sich um Bestellungen' }).map(([v, t]) => h`<option value="${v}" ${v === r ? new Raw('selected') : ''}>${t}</option>`)}</select></label><label class="c" data-nur-team ${r === 'team' ? '' : new Raw('hidden')}><input type="checkbox" name="can_price" ${p ? new Raw('checked') : ''}> Darf auch Preise und Items ändern</label>`;
-function acceptReq(q) {
-  openDlg(h`<form class="dlg" data-form="accept" data-name="${q.name}">${top(q.name + ' reinlassen')}<label class="f">Eigenes Passwort für ${q.name}<input name="pass" required minlength="4" maxlength="60" autofocus autocomplete="off"><small>Mindestens 4 Zeichen. Sag es ${q.name} weiter.</small></label><p class="err" role="alert"></p><div class="row"><button class="btn">Reinlassen</button></div></form>`);
-}
 function editMember(m) {
   openDlg(h`<form class="dlg" data-form="member" data-id="${m.id}">${top(m.name)}${m.owner ? h`<input type="hidden" name="name" value="${m.name}"><input type="hidden" name="role" value="chef">` : h`<label class="f">Username<input name="name" required maxlength="20" value="${m.name}" autocomplete="off"></label>${roleSel(m.role, m.can_price)}`}
     <label class="f">${m.owner ? 'Neues Passwort' : 'Passwort'}<input name="pass" autocomplete="off" maxlength="60" value="${m.pass || ''}" placeholder="${m.owner ? 'leer lassen: bleibt wie es ist' : 'Passwort vergeben'}">${!m.owner && h`<small>Das ist das aktuelle Passwort. Groß und klein ist beim Einloggen egal.</small>`}</label><p class="err" role="alert"></p><div class="row"><button class="btn">Speichern</button></div></form>`);
@@ -580,7 +604,7 @@ const A = {
   offen: async () => { const e = S.st.settings; ton.offen(!e.is_open); try { await call('settings', { p_set: { ...e, is_open: !e.is_open } }); } catch (x) { ton.offen(e.is_open); throw x; } await sync(); toast(S.st.settings.is_open ? 'Der Shop ist offen.' : 'Der Shop ist geschlossen.'); },
   abhol: async () => { const e = S.st.settings; await call('settings', { p_set: { ...e, pickup_on: !e.pickup_on } }); await sync(); toast(S.st.settings.pickup_on ? 'Abholen ist an.' : 'Abholen ist aus, es wird nur geliefert.'); },
   sperr: async d => { const m = S.st.members.find(x => x.id === +d.id); await call('member_save', { p_id: m.id, p_name: m.name, p_role: m.role, p_active: !m.active, p_pass: null, p_can_price: m.can_price }); await sync(); },
-  gate: d => gate(d.m),
+  gate: d => { clearTimeout(reqT); reqN++; if (d.m === 'warten') return warten(); const n = app.querySelector('.ticket [name=name]')?.value.trim(); if (n) S.gate = { name: n }; gate(d.m); },
   go: d => { S.da = d.v === 'da'; S.view = S.da ? 'shop' : d.v; S.q = ''; S.cat = ''; S.wegL = ''; order = null; S.only = ''; S.nach = ''; if (d.v !== 'orders') S.order = null; paint(); scrollTo(0, 0); },
   logout: async () => { await rpc('duso_logout', { p_token: S.token }).catch(() => {}); leave(); },
   lweg: d => { const alt = S.wegL; S.wegL = d.k; for (const k of [alt, d.k]) if (k && k !== '*') tile(+k); allesWeg(); },
@@ -618,14 +642,16 @@ const A = {
   deal: async d => { await call('answer', { p_order: +d.id, p_amount: +d.n, p_yes: !!d.y }); await sync(); },
   status: async d => { const go = async () => { await call('status', { p_order: +d.id, p_status: d.s }); await sync(); const o = S.st.orders.find(o => o.id === +d.id); if (d.s === 'geliefert' && o && !vk(o) && o.customer === S.st.me.name) { ton.play('bestellt'); regen(); $('.danke')?.scrollIntoView({ block: 'center' }); } }; if (d.s === 'storniert') sure(vk(S.st.orders.find(o => o.id === +d.id)) ? 'Verkauf wirklich stornieren?' : 'Bestellung wirklich stornieren?', 'Stornieren', go); else await go(); },
   member: d => editMember(S.st.members.find(m => m.id === +d.id)), 'del-member': d => sure(`${S.st.members.find(m => m.id === +d.id).name} wirklich kicken?`, 'Kicken', async () => { await call('member_delete', { p_id: +d.id }); await sync(); }),
-  req: async d => { const q = S.st.requests.find(x => x.id === +d.id); if (d.y) return acceptReq(q); await call('request_delete', { p_id: q.id }); await sync(); },
+  req: async d => { const q = S.st.requests.find(x => x.id === +d.id); if (d.y) { await call('request_accept', { p_id: q.id }); await sync(); return toast(`${q.name} ist jetzt drin.`); } sure(`${q.name} wirklich ablehnen?`, 'Ablehnen', async () => { await call('request_delete', { p_id: q.id }); await sync(); }); },
   reset: () => sure('Einnahmen auf 0 setzen? Die Bestellungen bleiben erhalten.', 'Auf 0 setzen', async () => { await call('stats_reset'); await sync(); toast('Einnahmen stehen wieder auf 0.'); }),
   pwzeigen: () => { S.pw = !S.pw; paint(); },
 };
 const F = {
   setup: async f => { if (f.pass.trim().toLowerCase() === 'duso express') throw new Error('Nimm ein anderes Passwort. Das errät jeder.'); const r = await rpc('duso_setup', { p_pass: f.pass }); S.info = await rpc('duso_info'); await login(r.token, f.name); },
-  login: async f => { const n = f.name.trim(), r = await rpc('duso_login', { p_name: n, p_pass: f.pass.trim() }); if (r.error) throw new Error(r.error); ls.set('name', n); if (r.step === 'anfrage') { S.gate = { name: n }; return gate('request'); } await login(r.token, n); },
-  request: async f => { await rpc('duso_request', { p_name: S.gate.name, p_note: f.note }); S.gate = null; gate('login', 'Anfrage ist raus! Dein eigenes Passwort bekommst du von Duso_gamer.'); },
+  login: async f => { const n = f.name.trim(), r = await rpc('duso_login', { p_name: n, p_pass: f.pass.trim() }); if (r.error) throw new Error(r.error); ls.set('name', n); if (r.anfrage) { ls.set('anfrage', r.anfrage); return warten(); } if (r.step === 'anfrage') { S.gate = { name: n }; return gate('request', 'Diesen Namen gibt es hier noch nicht. Erstell dir ein Konto.'); } await login(r.token, n); },
+  request: async f => { const n = f.name.trim(); ls.set('anfrage', await rpc('duso_request', { p_name: n, p_pass: f.pass.trim(), p_note: f.note, p_spielt: !!f.spielt })); ls.set('name', n); S.gate = null; S.req = null; await warten(); },
+  reqsay: async (f, d, el) => { await rpc('duso_request_say', { p_req: ls.get('anfrage'), p_body: f.t }); el.reset(); await warten(); },
+  reqreply: async (f, d, el) => { await call('request_reply', { p_id: +d.id, p_body: f.t }); el.reset(); await sync(); },
   add: async (f, d) => { if (buecher) return buchDazu(); menge(ckey(+d.id, wahl), +f.qty); dlg.close(); tile(+d.id); },
   item: async (f, d) => { await call('item_save', { p_item: { id: d.id ? +d.id : null, name: f.name, category: f.category, icon: editIcon, price: +f.price, amount: +f.amount, stock: f.stock === '' ? null : +f.stock, visible: !!f.visible } }); dlg.close(); await sync(); if (!d.id) { order = null; fillGrid(true); } toast('Gespeichert.'); },
   order: async f => {
@@ -640,12 +666,11 @@ const F = {
   rabatt: async (f, d) => { const c = await call('coupon', { p_order: +d.id, p_pct: +f.pct }); await sync(); toast(`Rabattcode ${c} ist gespeichert.`); },
   eta: async (f, d, el) => { await call('eta', { p_order: +d.id, p_eta: f.eta }); el.reset(); await sync(); },
   msg: async (f, d, el) => { await call('message', { p_order: +d.id, p_body: f.t }); el.reset(); await sync(); $('.chat').scrollTop = 1e9; },
-  accept: async (f, d) => { await call('member_save', { p_id: null, p_name: d.name, p_role: 'kunde', p_active: true, p_pass: f.pass, p_can_price: false }); dlg.close(); await sync(); toast(`${d.name} darf jetzt rein.`); },
   'new-member': async (f, d, el) => { await call('member_save', { p_id: null, p_name: f.name, p_role: f.role, p_active: true, p_pass: f.pass || null, p_can_price: !!f.can_price }); el.reset(); await sync(); toast(`${f.name} darf jetzt rein.`); },
   member: async (f, d, el) => { const alt = S.st.members.find(m => m.id === +d.id); if (f.pass === alt.pass) f.pass = ''; await call('member_save', { p_id: +d.id, p_name: f.name, p_role: f.role, p_active: S.st.members.find(m => m.id === +d.id).active, p_pass: f.pass || null, p_can_price: !!f.can_price }); dlg.close(); await sync(); toast('Gespeichert.'); },
   settings: async f => { await call('settings', { p_set: { pickup_place: f.pickup_place, is_open: S.st.settings.is_open } }); await sync(); toast('Gespeichert.'); },
 };
-async function login(token, name) { S.token = token; ls.set('token', token); ls.set('name', name.trim()); await enter(); }
+async function login(token, name) { S.token = token; ls.set('token', token); ls.set('anfrage', null); clearTimeout(reqT); reqN++; S.req = null; ls.set('name', name.trim()); await enter(); }
 const setQty = n => { const f = dlg.querySelector('[name=qty]'); f.value = Math.max(1, Math.min(+f.max || 1, n)); sumUp(f); };
 const sumUp = f => { const i = S.items.get(+f.form.dataset.id); for (const b of dlg.querySelectorAll('[data-act=setz]')) b.setAttribute('aria-pressed', String(b.dataset.n === f.value)); if (buecher && f.form.dataset.form === 'add') return buchNeu(); const q = Math.max(1, +f.value || 1); $('#sum').innerHTML = f.form.dataset.form === 'sell' ? diaS(f.form.dataset.p * q).s : dia(cost(i, Math.max(1, +f.value || 1), wahl)).s; };
 const C = {
@@ -684,6 +709,6 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.da
     await ladeNamen();
     S.info = await rpc('duso_info');
     if (S.token && !S.info.setup) { try { await enter(); return; } catch (e) { if (e.message !== 'SESSION') throw e; S.token = null; S.st = null; } }
-    gate();
+    if (ls.get('anfrage') && !S.info.setup) await warten(); else gate();
   } catch (e) { console.error(e); app.innerHTML = h`<p class="laden">${e.message || 'Der Shop lädt nicht.'}</p>`.s; }
 })().finally(() => { if (nachUpdate) { nachUpdate.classList.add('fertig'); sessionStorage.setItem('duso.gezeigt', 1); setTimeout(() => nachUpdate.remove(), 700); } });

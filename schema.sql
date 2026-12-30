@@ -114,6 +114,20 @@ create table if not exists shop.requests (
   created_at  timestamptz not null default now()
 );
 create unique index if not exists requests_name on shop.requests (lower(name));
+-- Konto-Anfrage: eigenes Passwort, Zugang zum Warteraum und (sobald angenommen) die Person dazu
+alter table shop.requests add column if not exists pass text;
+alter table shop.requests add column if not exists pass_text text;
+alter table shop.requests add column if not exists token_hash text;
+alter table shop.requests add column if not exists spielt boolean not null default false;
+alter table shop.requests add column if not exists member_id bigint references shop.members on delete cascade;
+create table if not exists shop.request_msgs (
+  id          bigint generated always as identity primary key,
+  request_id  bigint not null references shop.requests on delete cascade,
+  side        text not null check (side in ('gast','chef')),
+  author      text not null,
+  body        text not null,
+  at          timestamptz not null default clock_timestamp()
+);
 
 create table if not exists shop.items (
   id        bigint generated always as identity primary key,
@@ -415,7 +429,7 @@ end $$;
 -- Rein kommt man mit Username und eigenem Passwort. Wer nicht auf der Liste steht, kann anfragen.
 create or replace function public.duso_login(p_name text, p_pass text) returns jsonb
 language plpgsql security definer set search_path = shop, extensions, public as $$
-declare n text := lower(btrim(coalesce(p_name, ''))); m shop.members;
+declare n text := lower(btrim(coalesce(p_name, ''))); m shop.members; q shop.requests; t text;
 begin
   delete from login_fails where at < now() - interval '10 minutes';
   -- Nur der Owner-Account ist gegen Raten gesperrt. Alle anderen dürfen beliebig oft probieren (Wunsch des Owners).
@@ -425,6 +439,16 @@ begin
   select * into m from members where lower(name) = n;
   if m.id is null then
     perform check_name(p_name);
+    -- Wer schon gefragt hat, kommt mit seinem Passwort zurück in den Warteraum
+    select * into q from requests where lower(name) = n and member_id is null;
+    if q.id is not null then
+      if octet_length(coalesce(p_pass, '')) > 72 or lower(btrim(coalesce(p_pass, ''))) is distinct from lower(q.pass_text) then
+        return jsonb_build_object('error', 'Das Passwort stimmt nicht.');
+      end if;
+      t := encode(gen_random_bytes(32), 'hex');
+      update requests set token_hash = hash_token(t) where id = q.id;
+      return jsonb_build_object('anfrage', t);
+    end if;
     return jsonb_build_object('step', 'anfrage');
   end if;
   if not m.active then return jsonb_build_object('error', 'Du bist gesperrt. Frag Duso_gamer.'); end if;
@@ -438,24 +462,90 @@ begin
     return jsonb_build_object('error', 'Das Passwort stimmt nicht.');
   end if;
   delete from login_fails where name = n;
+  delete from requests where member_id = m.id;
   return jsonb_build_object('token', new_session(m.id));
 end $$;
 
-create or replace function public.duso_request(p_name text, p_note text) returns void
+-- Konto erstellen: Die Anfrage bekommt einen eigenen Schlüssel, damit nur diese Person ihren Warteraum sieht.
+create or replace function public.duso_request(p_name text, p_pass text, p_note text, p_spielt boolean) returns text
 language plpgsql security definer set search_path = shop, extensions, public as $$
-declare n text := check_name(p_name);
+declare n text := check_name(p_name); w text := btrim(coalesce(p_pass, '')); t text := encode(gen_random_bytes(32), 'hex');
 begin
   if lower(n) = 'duso_gamer' then raise exception 'Dieser Name gehört dem Owner.'; end if;
   if exists (select 1 from members where lower(name) = lower(n)) then
     raise exception 'Du stehst schon auf der Liste. Log dich einfach ein.';
   end if;
   if exists (select 1 from requests where lower(name) = lower(n)) then
-    raise exception 'Deine Anfrage ist schon da. Warte, bis der Chef dich reinlässt.';
+    raise exception 'Für diesen Namen gibt es schon eine Anfrage. Log dich mit deinem Passwort ein.';
   end if;
-  if (select count(*) from requests) >= 50 then
+  if (select count(*) from requests where member_id is null) >= 50 then
     raise exception 'Gerade sind zu viele Anfragen offen. Versuch es später nochmal.';
   end if;
-  insert into requests (name, note) values (n, left(btrim(coalesce(p_note, '')), 200));
+  if lower(w) = 'duso express' then raise exception 'Nimm ein anderes Passwort. Duso Express errät jeder.'; end if;
+  insert into requests (name, note, pass, pass_text, spielt, token_hash)
+  values (n, left(btrim(coalesce(p_note, '')), 300), hash_pass(w, 4), w, coalesce(p_spielt, false), hash_token(t));
+  return t;
+end $$;
+
+create or replace function shop.request_chat(p_id bigint) returns jsonb
+language sql stable set search_path = shop, public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('side', side, 'author', author, 'body', body, 'at', at) order by id), '[]')
+    from request_msgs where request_id = p_id
+$$;
+
+-- Warteraum: Ist die Anfrage angenommen, kommt hier gleich die Anmeldung zurück.
+create or replace function public.duso_request_state(p_req text) returns jsonb
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare q shop.requests;
+begin
+  select * into q from requests where token_hash = hash_token(coalesce(p_req, '')) for update;
+  if q.id is null then return '{"weg":true}'; end if;
+  if q.member_id is not null then
+    delete from requests where id = q.id;
+    if not exists (select 1 from members where id = q.member_id and active) then return '{"weg":true}'; end if;
+    return jsonb_build_object('token', new_session(q.member_id), 'name', q.name);
+  end if;
+  return jsonb_build_object('name', q.name, 'note', q.note, 'messages', request_chat(q.id));
+end $$;
+
+create or replace function shop.request_say(p_id bigint, p_side text, p_author text, p_body text) returns void
+language plpgsql set search_path = shop, public as $$
+begin
+  if btrim(coalesce(p_body, '')) = '' then raise exception 'Schreib erst was rein.'; end if;
+  if (select count(*) from request_msgs where request_id = p_id) >= 100 then raise exception 'Dieser Chat ist voll.'; end if;
+  insert into request_msgs (request_id, side, author, body) values (p_id, p_side, p_author, left(btrim(p_body), 500));
+end $$;
+
+create or replace function public.duso_request_say(p_req text, p_body text) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare q shop.requests;
+begin
+  select * into q from requests where token_hash = hash_token(coalesce(p_req, '')) and member_id is null for update;
+  if q.id is null then raise exception 'Diese Anfrage gibt es nicht mehr.'; end if;
+  perform request_say(q.id, 'gast', q.name, p_body);
+end $$;
+
+create or replace function public.duso_request_reply(p_token text, p_id bigint, p_body text) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token, array['chef']);
+begin
+  perform 1 from requests where id = p_id and member_id is null for update;
+  if not found then raise exception 'Diese Anfrage gibt es nicht mehr.'; end if;
+  perform request_say(p_id, 'chef', m.name, p_body);
+end $$;
+
+-- Reinlassen: Aus der Anfrage wird ein Konto, der Chat ist danach weg.
+create or replace function public.duso_request_accept(p_token text, p_id bigint) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare q shop.requests; i bigint;
+begin
+  perform me(p_token, array['chef']);
+  select * into q from requests where id = p_id and member_id is null for update;
+  if q.id is null or q.pass is null then raise exception 'Diese Anfrage gibt es nicht mehr.'; end if;
+  if exists (select 1 from members where lower(name) = lower(q.name)) then raise exception '% steht schon auf der Liste.', q.name; end if;
+  insert into members (name, role, active, pass, pass_text) values (q.name, 'kunde', true, q.pass, q.pass_text) returning id into i;
+  delete from request_msgs where request_id = q.id;
+  update requests set member_id = i, pass = null, pass_text = null, note = '' where id = q.id;
 end $$;
 
 create or replace function public.duso_logout(p_token text) returns void
@@ -565,7 +655,8 @@ begin
       'members', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'role', role, 'active', active,
           'owner', is_owner, 'can_price', can_price, 'has_pass', pass is not null, 'pass', case when not is_owner then pass_text end, 'last_seen', date_trunc('hour', last_seen), 'is_me', id = m.id)
           order by not is_owner, role <> 'chef', role <> 'team', lower(name)) from members),
-      'requests', coalesce((select jsonb_agg(to_jsonb(q) order by q.id) from requests q), '[]'),
+      'requests', coalesce((select jsonb_agg(jsonb_build_object('id', q.id, 'name', q.name, 'note', q.note, 'spielt', q.spielt,
+          'at', q.created_at, 'messages', request_chat(q.id)) order by q.id) from requests q where q.member_id is null), '[]'),
       'rabatte', coalesce((select jsonb_agg(jsonb_build_object('code', c.code, 'name', x.name, 'pct', c.pct, 'order', c.from_order,
           'used', c.used_at is not null) order by c.used_at is not null, c.created_at desc) from coupons c join members x on x.id = c.member_id), '[]'),
       'stats', stats());
@@ -932,7 +1023,10 @@ begin
     update members set name = n, role = p_role, active = p_active, pass = h,
       pass_text = case when is_owner then null else coalesce(p_pass, pass_text) end,
       can_price = p_role = 'team' and coalesce(p_can_price, false) where id = p_id;
-    if p_id <> m.id and (not p_active or p_pass is not null) then delete from sessions where member_id = p_id; end if;
+    if p_id <> m.id and (not p_active or p_pass is not null) then
+      delete from sessions where member_id = p_id;
+      delete from requests where member_id = p_id;
+    end if;
   end if;
 end $$;
 

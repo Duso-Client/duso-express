@@ -292,3 +292,5 @@ fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; } legend
 @media (max-width: 1200px) { .head .sprache button[aria-pressed=true] { display: none; } }
 @media (min-width: 761px) and (max-width: 1200px) { .head { gap: .8rem; } .wer { gap: .5rem; } nav button { padding-inline: .55rem; } }
 #buch-liste { display: flex; flex-wrap: wrap; gap: .3rem 1rem; background: var(--feld); padding: .6rem .8rem; } #buch-liste:empty, .wieviel[hidden] { display: none; } #buch-liste b { width: 100%; color: var(--brass); } #buch-liste span { color: #d9bcff; }
+.chat.klein { min-height: 0; max-height: 260px; padding: .8rem; } .ticket textarea { width: 100%; resize: vertical; } .ticket .schreib { min-width: 0; }
+.anfrage { display: grid; gap: .7rem; padding-block: .9rem; } .anfrage + .anfrage { border-top: 2px solid #0003; }
