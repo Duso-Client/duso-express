@@ -191,6 +191,7 @@ create table if not exists shop.coupons (
 );
 alter table shop.orders add column if not exists discount int not null default 0;
 alter table shop.orders add column if not exists coupon text not null default '';
+alter table shop.orders add column if not exists rab_pct int not null default 0;   -- direkt vom Owner gegeben
 -- Schritt "Wird gerade vorbereitet"
 alter table shop.orders drop constraint if exists orders_status_check;
 alter table shop.orders add constraint orders_status_check check (status in ('neu','angenommen','vorbereitung','unterwegs','geliefert','storniert'));
@@ -331,7 +332,7 @@ begin
           from jsonb_array_elements(o.lines) with ordinality q(l, n)
           left join neu b on b.id = (q.l->>'item_id')::bigint left join alt a on a.id = b.id) c;
     if ls = o.lines or t > 100000000 then continue; end if;
-    rab := case when o.discount = 0 then 0 else coalesce((select greatest(0, least(t - 1, (t * k.pct + 99) / 100)) from coupons k where k.code = o.coupon), least(o.discount, greatest(0, t - 1))) end;
+    rab := case when o.rab_pct > 0 then greatest(0, least(t - 1, (t * o.rab_pct + 99) / 100)) when o.discount = 0 then 0 else coalesce((select greatest(0, least(t - 1, (t * k.pct + 99) / 100)) from coupons k where k.code = o.coupon), least(o.discount, greatest(0, t - 1))) end;
     update orders set lines = ls, list_price = t, discount = rab, price = t - rab + fee where id = o.id;
     if t - rab + o.fee <> o.price then perform say(o.id, 'shop', 'Duso Express', 'Der Preis ist ' || case when t - rab + o.fee > o.price then 'gestiegen' else 'gesunken' end || '.', true); end if;
   end loop;
@@ -624,6 +625,22 @@ begin
   return c;
 end $$;
 
+-- Der Owner gibt direkt in einer offenen Bestellung Rabatt, ganz ohne Code. 0 nimmt ihn wieder weg.
+create or replace function public.duso_rabatt(p_token text, p_order bigint, p_pct int) returns void
+language plpgsql security definer set search_path = shop, extensions, public as $$
+declare m shop.members := me(p_token, array['chef']); o shop.orders := get_order(m, p_order); rab int;
+begin
+  if o.kind <> 'kauf' or o.status in ('geliefert','storniert') then raise exception 'Diese Bestellung ist schon abgeschlossen.'; end if;
+  if p_pct is null or p_pct not between 0 and 90 then raise exception 'Gib 1 bis 90 Prozent ein.'; end if;
+  if o.offer is not null then raise exception 'Klärt zuerst den offenen Preisvorschlag.'; end if;
+  if o.coupon <> '' then raise exception 'Hier ist schon ein Rabattcode eingelöst.'; end if;
+  if o.price <> o.list_price - o.discount + o.fee or o.pay_items <> '[]' then raise exception 'Hier ist der Preis schon verhandelt.'; end if;
+  if p_pct = o.rab_pct then return; end if;
+  rab := greatest(0, least(o.list_price - 1, (o.list_price::bigint * p_pct + 99) / 100));
+  if p_pct > 0 and rab = 0 then raise exception 'Bei 1 Dia geht kein Rabatt.'; end if;
+  update orders set rab_pct = p_pct, discount = rab, price = o.list_price - rab + o.fee where id = o.id;
+  perform say(o.id, 'shop', m.name, case when p_pct > 0 then p_pct || ' % Rabatt auf diese Bestellung!' else 'Rabatt zurückgenommen' end, true);
+end $$;
 create or replace function public.duso_coupon_delete(p_token text, p_code text) returns void
 language plpgsql security definer set search_path = shop, extensions, public as $$
 begin
